@@ -623,7 +623,13 @@ function refreshContext() {
   const types = board.selectedTypes();
   const images = !board.readOnly && (board.tool === 'select' || board.tool === 'lasso') && types.size === 1 && types.has('image');
   const strokes = ['pen', 'hl'].filter(t => board.strokeTargets(t).length);
-  $('#toolbar').dataset.ctx = [format && 'text', images && 'image', ...strokes].filter(Boolean).join(' ');
+  const align = !board.readOnly && board.sel.size >= 2;
+  $('#toolbar').dataset.ctx = [format && 'text', images && 'image', align && 'align', ...strokes].filter(Boolean).join(' ');
+  if (align) {
+    const texts = [...board.sel].filter(id => board._item(id)?.type === 'text').length;
+    $('#align-menu [data-align=hdist]').disabled = $('#align-menu [data-align=vdist]').disabled = board.sel.size < 3;
+    $('#align-menu [data-align=samew]').disabled = texts < 2;
+  } else if (!$('#align-menu').hidden) closeBrushPalettes();
   if (!format && !images && !strokes.length) closeBrushPalettes();
   for (const group of $$('.opts[data-for=pen], .opts[data-for=hl]')) syncBrush(group);
   if (format) {
@@ -673,6 +679,7 @@ textGroup.addEventListener('click', e => {
   if (toggle) togglePalette(toggle);
   else if (size) { board.setTextSize(+size.dataset.size); closeBrushPalettes(); }
   else if (fmt?.dataset.fmt === 'bigger' || fmt?.dataset.fmt === 'smaller') board.stepTextSize(fmt.dataset.fmt === 'bigger' ? 1 : -1);
+  else if (fmt?.dataset.fmt === 'autow') board.setTextAutoWidth();
   else if (fmt) board.toggleMark(fmt.dataset.fmt);
   else if (box) board.setTextBox(box, sw.dataset.color); // 框線、底色常常一起改，色盤不關
   else if (sw) { board.setTextStyle('color', sw.dataset.color); closeBrushPalettes(); }
@@ -734,6 +741,26 @@ $('#zoom-in').addEventListener('click', () => board.zoomStep(1));
 $('#zoom-out').addEventListener('click', () => board.zoomStep(-1));
 $('#btn-fit').addEventListener('click', () => board.fitContent());
 $('#back-to-content').addEventListener('click', () => board.fitContent());
+// 拖曳物件、調整文字框寬度時吸附到其他物件
+const snapButton = $('#btn-snap');
+board.snap = localStorage.getItem('snake-snap') !== '0';
+snapButton.setAttribute('aria-pressed', String(board.snap));
+snapButton.addEventListener('click', () => {
+  board.snap = !board.snap;
+  localStorage.setItem('snake-snap', board.snap ? '1' : '0');
+  snapButton.setAttribute('aria-pressed', String(board.snap));
+  toast(board.snap ? '對齊吸附：開' : '對齊吸附：關');
+});
+
+// 對齊選單
+$('.align-toggle').addEventListener('click', e => togglePalette(e.currentTarget));
+$('#align-menu').addEventListener('click', e => {
+  const b = e.target.closest('[data-align]');
+  if (!b || b.disabled) return;
+  board.alignSelected(b.dataset.align);
+  closeBrushPalettes();
+});
+
 $('#btn-map').addEventListener('click', () => setMinimap($('#minimap').hidden));
 // 停在導覽列上按 Ctrl+滾輪不要縮放整個網頁
 $('#nav').addEventListener('wheel', e => e.preventDefault(), { passive: false });

@@ -315,7 +315,8 @@ body.sb-collapsed #sidebar { margin-left: calc(-1 * var(--sb-w)); }
 #toolbar:not([data-tool="hl"]):not([data-ctx~="hl"]) .opts[data-for="hl"],
 #toolbar:not([data-tool="eraser"]) .opts[data-for="eraser"],
 #toolbar:not([data-ctx~="text"]) .ctx[data-ctx="text"],
-#toolbar:not([data-ctx~="image"]) .ctx[data-ctx="image"] { display: none; }
+#toolbar:not([data-ctx~="image"]) .ctx[data-ctx="image"],
+#toolbar:not([data-ctx~="align"]) .ctx[data-ctx="align"] { display: none; }
 /* 文字格式按鈕 */
 .fmt-btn { font-size: 17px; color: var(--icon); }
 .fmt-btn[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
@@ -324,7 +325,12 @@ body.sb-collapsed #sidebar { margin-left: calc(-1 * var(--sb-w)); }
 .font-toggle .font-name { font-size: 13px; }
 .font-menu { width: 160px; }
 .font-opt { display: block; width: 100%; padding: 7px 8px; border-radius: 6px; font-size: 15px; text-align: left; }
-.font-opt:hover { background: var(--hover); }
+.font-opt:hover, .align-opt:hover { background: var(--hover); }
+.align-menu:not([hidden]) { display: grid; }
+.align-menu { width: 220px; grid-template-columns: 1fr 1fr; gap: 2px; padding: 6px; }
+.align-opt { padding: 10px 8px; border-radius: 6px; font-size: 14px; text-align: left; }
+.align-opt.wide { grid-column: 1 / -1; }
+.align-opt:disabled { opacity: .35; }
 .font-opt[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 /* 字級：− [18] +，點數字框往下開預設字級清單（像 Google 試算表） */
 .size-step { width: 30px; font-size: 22px; font-weight: 300; }
@@ -437,6 +443,7 @@ svg.ink {
 svg.ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 svg.ink path.hl { opacity: .5; mix-blend-mode: multiply; }
 .dark-canvas svg.ink path.hl { mix-blend-mode: screen; }
+svg.ink path.guide { stroke: #ec4899; pointer-events: none; }
 svg.ink path.lasso { fill: color-mix(in srgb, var(--accent) 6%, transparent); stroke: var(--accent); }
 
 .item { position: absolute; }
@@ -986,12 +993,15 @@ svg.ink path.remote-preview { opacity: .55; }
 .sel-handle[data-transform=sw], .crop-handle[data-crop=sw] { left: 0; top: 100%; cursor: nesw-resize; --ox: -1; --oy: 1; }
 .sel-handle[data-transform=w], .crop-handle[data-crop=w] { left: 0; top: 50%; cursor: ew-resize; --ox: -1; }
 .sel-handle[data-transform=rotate] { left: 50%; top: calc(-24px * var(--inv, 1)); cursor: grab; }
+/* 打字時的寬度把手：加粗加高，窄框也保留 */
+#viewport[data-editing] .sel-handle:is([data-transform=e], [data-transform=w]) { width: calc(6px * var(--inv, 1)); height: calc(28px * var(--inv, 1)); border-radius: calc(3px * var(--inv, 1)); }
+#viewport[data-editing] .sel-box[data-narrow] .sel-handle:is([data-transform=e], [data-transform=w]) { display: block; }
 /* 框太窄／太矮時藏掉那個方向的邊中把手，只留四角 */
 .sel-box[data-narrow] .sel-handle:is([data-transform=e], [data-transform=w]),
 .sel-box[data-short] .sel-handle:is([data-transform=n], [data-transform=s]) { display: none; }
 /* 拖曳把手時只留正在拉的那一個 */
 .sel-box[data-dragging] .sel-handle:not(.dragging) { display: none; }
-#viewport:not([data-tool=select]):not([data-tool=lasso]) .sel-handle, #viewport[data-readonly=true] .sel-handle { display: none; }
+#viewport:not([data-tool=select]):not([data-tool=lasso]):not([data-editing]) .sel-handle, #viewport[data-readonly=true] .sel-handle { display: none; }
 
 #drive-dialog { width: min(520px, calc(100vw - 24px)); max-height: 85dvh; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; padding: 20px; color: var(--text); background: var(--surface); }
 #drive-dialog::backdrop { background: rgba(0,0,0,.35); }

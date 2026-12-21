@@ -7,14 +7,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Snake Note</title>
 <!-- 版本：scripts/stamp.mjs 產生，不要手改 -->
-<meta name="build" content="2d70fa4771">
+<meta name="build" content="4ad2d4ae7c">
 <script type="importmap">
 {
   "imports": {
     "./js/ai-core.js": "./js/ai-core.js?v=61836b6cf0",
     "./js/ai-ui.js": "./js/ai-ui.js?v=b831864465",
     "./js/appearance.js": "./js/appearance.js?v=6970172940",
-    "./js/board.js": "./js/board.js?v=dd4bbfbea6",
+    "./js/board.js": "./js/board.js?v=f81eb500ee",
     "./js/collaboration.js": "./js/collaboration.js?v=e39182534f",
     "./js/color.js": "./js/color.js?v=9ed004b7a7",
     "./js/db.js": "./js/db.js?v=678d8bb427",
@@ -25,7 +25,7 @@
     "./js/highlight.js": "./js/highlight.js?v=1c4fb22def",
     "./js/input-mode.js": "./js/input-mode.js?v=35acee13a1",
     "./js/local-file.js": "./js/local-file.js?v=827a68b121",
-    "./js/main.js": "./js/main.js?v=bfd809413c",
+    "./js/main.js": "./js/main.js?v=eb09bfcfad",
     "./js/markdown.js": "./js/markdown.js?v=48793a922b",
     "./js/minimap.js": "./js/minimap.js?v=906cff3b48",
     "./js/notebook-core.js": "./js/notebook-core.js?v=8356661d5a",
@@ -33,12 +33,12 @@
     "./js/search.js": "./js/search.js?v=6e1a9e766b",
     "./js/shortcuts.js": "./js/shortcuts.js?v=8f44b92950",
     "./js/vendor/fflate.js": "./js/vendor/fflate.js?v=89c01a7364",
-    "./js/build.js": "./js/build.js?v=da0bfacc21"
+    "./js/build.js": "./js/build.js?v=f0f4697820"
   }
 }
 </script>
 <!-- /版本 -->
-<link rel="stylesheet" href="css/style.css?v=5a9ecd9dc8">
+<link rel="stylesheet" href="css/style.css?v=cf12984797">
 <script>
   // 在畫面出來前套用主題，避免先閃一下別的顏色；之後由 js/appearance.js 接手
   // theme 存 'system' 或主題名稱；舊版存 light／dark，主題另外存在 lightPalette／darkPalette
@@ -181,6 +181,22 @@
         <button class="wbtn" data-width="24"><i style="--w:16px"></i></button>
       </div>
 
+      <div class="tb-group ctx" data-ctx="align">
+        <span class="tb-sep"></span>
+        <button class="palette-toggle align-toggle" aria-label="對齊" aria-expanded="false" aria-controls="align-menu" title="對齊"><span class="font-name">對齊</span><span class="palette-arrow">▾</span></button>
+        <div class="brush-palette align-menu" id="align-menu" hidden role="group" aria-label="對齊">
+          <button class="align-opt" data-align="left">靠左</button>
+          <button class="align-opt" data-align="hcenter">水平置中</button>
+          <button class="align-opt" data-align="right">靠右</button>
+          <button class="align-opt" data-align="top">靠上</button>
+          <button class="align-opt" data-align="vcenter">垂直置中</button>
+          <button class="align-opt" data-align="bottom">靠下</button>
+          <button class="align-opt" data-align="hdist">水平等距</button>
+          <button class="align-opt" data-align="vdist">垂直等距</button>
+          <button class="align-opt wide" data-align="samew">文字框同寬</button>
+        </div>
+      </div>
+
       <!-- 選取或編輯文字框時：格式；文字工具下沒在編輯時是新文字框的格式 -->
       <div class="tb-group ctx" data-ctx="text" data-keep-text>
         <span class="tb-sep"></span>
@@ -203,6 +219,9 @@
         <button class="tbtn fmt-btn size-step" data-fmt="bigger" title="字級加 1" aria-label="放大文字">+</button>
         <button class="tbtn fmt-btn" data-fmt="bold" title="粗體 (Ctrl+B)" aria-label="粗體" aria-pressed="false"><b class="fmt-b">B</b></button>
         <button class="tbtn fmt-btn" data-fmt="italic" title="斜體 (Ctrl+I)" aria-label="斜體" aria-pressed="false"><i class="fmt-i">I</i></button>
+        <button class="tbtn fmt-btn" data-fmt="autow" title="自動寬度" aria-label="自動寬度">
+          <svg class="i" viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
+        </button>
         <button class="palette-toggle" style="--brush-color:var(--text)" aria-label="文字顏色" aria-expanded="false" aria-controls="text-palette" title="文字顏色"><span class="current-color"></span><span class="palette-arrow">▾</span></button>
         <div class="brush-palette" id="text-palette" hidden role="group" aria-label="文字色盤">
           <span class="palette-heading">文字顏色</span>
@@ -320,6 +339,9 @@
         <span class="nav-sep"></span>
         <button class="nav-btn" id="btn-fit" title="顯示全部內容 (Shift+1)" aria-label="顯示全部內容">
           <svg class="i" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 00-2 2v3M21 8V5a2 2 0 00-2-2h-3M3 16v3a2 2 0 002 2h3M16 21h3a2 2 0 002-2v-3"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-snap" title="拖曳時對齊其他物件" aria-label="對齊吸附" aria-pressed="true">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M4 7h8v4H4zM12 14h8v4h-8z"/></svg>
         </button>
         <button class="nav-btn" id="btn-map" title="小地圖 (M)" aria-label="小地圖" aria-pressed="false" aria-controls="minimap">
           <svg class="i" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>
@@ -449,6 +471,6 @@
   <textarea id="ai-request" rows="2" aria-label="想要 AI 做什麼" placeholder="想要 AI 做什麼（交給 AI 用，可以不填）"></textarea>
   <p class="export-actions"><button id="ai-copy" class="collab-primary">✨ 複製給 AI</button><button id="export-image" class="chip">🖼 複製圖片</button><button id="export-pdf" class="chip">📄 匯出 PDF</button></p>
 </dialog>
-<script type="module" src="js/main.js?v=bfd809413c"></script>
+<script type="module" src="js/main.js?v=eb09bfcfad"></script>
 </body>
 </html>
