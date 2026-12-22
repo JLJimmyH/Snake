@@ -5,9 +5,6 @@
 //   ACCESS_AUD   這個 Access 應用程式的 Application Audience (AUD) Tag
 //   MEMBERS      自己人的 email，逗號分隔；可以寫成 email=顯示名稱
 //   BACKUP_ID    備份用 service token 的 Client ID（沒設就沒有備份 API）
-// 讓「分享」視窗自動更新登入名單（沒設的話，客人的 email 要自己加進 Access）：
-//   GUEST_POLICY  <account id>/<policy id>：專門放客人的 Access policy，整份由 library.js 改寫，不要手動加人
-//   GUEST_TOKEN   能修改 Access policy 的 API token
 const KEYS_TTL = 60 * 60 * 1000;
 const RETRY = 60 * 1000;
 let cache = { team: null, keys: new Map(), at: 0 };

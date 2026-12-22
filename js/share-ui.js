@@ -1,5 +1,5 @@
 // 分享一本雲端筆記本：給誰（email、可編輯／唯讀、到什麼時候）、連結與 QR code。還有「所有分享」與「垃圾桶」。
-// 加進來的 email 由 worker/library.js 自動放進 Cloudflare Access 的登入名單，移除或到期就拿掉。
+// 能不能登入網站由 Cloudflare Access 的名單決定，這裡決定登入之後看得到哪幾本、到什麼時候。
 import { get, send } from './cloud-api.js';
 
 const $ = selector => document.querySelector(selector);
@@ -48,9 +48,7 @@ export function setupShare({ qr, me, toast, onChanged, openCloud }) {
     side.append(el('p', link, 'share-url'), copy);
     const linkBox = el('section', undefined, 'share-links');
     linkBox.append(code, side);
-    const note = el('p', undefined, 'drive-muted');
-    const draw = ({ guests, list }) => {
-      note.textContent = !list.auto ? '新的 email 也要加進 Cloudflare Access 名單才能登入' : list.ok ? '' : '登入名單還沒更新成功，5 分鐘後會再試';
+    const draw = guests => {
       people.replaceChildren(...guests.map(({ email, role, expires }) => person(email, until(expires), role,
         next => change('PUT', { email, role: next }), () => change('DELETE', { email }))));
       if (!guests.length) people.append(el('p', '沒有分享給其他人', 'drive-muted'));
@@ -63,11 +61,11 @@ export function setupShare({ qr, me, toast, onChanged, openCloud }) {
       form.addEventListener('submit', event => {
         event.preventDefault();
         run(async () => { button.disabled = true;
-          try { await change('PUT', { email: email.value, role: role.value, days: days.value ? Number(days.value) : null }); toast(`已分享給 ${email.value}，把連結傳給對方就可以登入`); email.value = ''; }
+          try { await change('PUT', { email: email.value, role: role.value, days: days.value ? Number(days.value) : null }); toast(`已分享給 ${email.value}`); email.value = ''; }
           finally { button.disabled = false; } });
       });
       people.append(el('p', '讀取中…', 'drive-muted'));
-      show(`分享「${nb.name}」`, form, people, note, linkBox);
+      show(`分享「${nb.name}」`, form, people, el('p', '對方的 email 也要在 Cloudflare 的客人名單裡才能登入', 'drive-muted'), linkBox);
       await run(async () => draw(await get(`notebooks/${id}/guests`)));
     } else show(`分享「${nb.name}」`, linkBox);
   }

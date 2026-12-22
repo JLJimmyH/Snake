@@ -20,7 +20,14 @@
 | 編輯 | 可以 | 看分享時給的權限 | |
 | 新增、刪除、還原、分享 | 可以 | 不行 | |
 
-客人在筆記本的「分享」視窗加入就好，可以設期限。Worker 會同時更新 Access 的客人名單（能不能登入）；移除或到期就兩邊一起拿掉，還連著的會馬上斷線。沒有設定下面的「分享自動更新登入名單」時，客人的 email 要自己加進 Access。
+客人要同時在兩個地方，少一個都看不到東西：
+
+1. **Cloudflare Access 的客人名單**（能不能登入）：Zero Trust → Access controls → Policies → 客人那份 policy，加上 email。
+2. **筆記本的「分享」視窗**（看得到哪幾本、可編輯或唯讀、期限）。
+
+移除或到期時，第 2 項馬上生效，還連著的會斷線；Cloudflare 名單要自己刪，忘了刪的話他只能登入，看不到任何筆記本。
+
+兩份名單刻意分開（2026-12-23 決定）：不在 Cloudflare 名單上的人碰不到網站程式，程式有漏洞也鑽不進來。所以不要給 Worker 能改 Access 名單的 token，也不要用 External Evaluation 讓網站自己決定誰能登入。
 
 ## 第一次設定
 
@@ -44,22 +51,6 @@
 測試站做同樣的事，去掉 `--env production`，網址換成 `snake-dev.g6n4f.com`。
 
 舊版的 `GOOGLE_CLIENT_SECRET`、`SESSION_KEY` 已經不用，可以用 `npx wrangler secret delete` 刪掉。
-
-## 分享自動更新登入名單
-
-自己人和客人用兩份 Access policy。Worker 只改寫客人那份，出錯也不會影響自己人登入。
-
-1. 新增一份 policy「Snake Note 客人（自動）」（Allow，先放 `nobody@example.com`），加進 `note.g6n4f.com` 的應用程式。這份由 Worker 整份改寫，不要手動加人。
-2. 建立 account API token，權限「Access: Apps and Policies」Edit。用 `cf auth login` 拿到的授權不能建立 token，要在後台按：
-   https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22access%22%2C%22type%22%3A%22edit%22%7D%5D&name=Snake%20Note
-3. 設定 secrets：
-
-   ```
-   npx wrangler secret put GUEST_POLICY --env production   # <account id>/<policy id>
-   npx wrangler secret put GUEST_TOKEN --env production    # 第 2 步的 token
-   ```
-
-更新失敗時「分享」視窗會顯示，每 5 分鐘自動重試。
 
 ## 每天備份到 Mac
 

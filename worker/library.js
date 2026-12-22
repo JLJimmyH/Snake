@@ -1,12 +1,9 @@
 // 雲端筆記本的清單與分享（Durable Object，整個網站一個）。筆記內容在 notebook.js，這裡只有名稱、誰建的、分享給誰、到什麼時候。
-// 客人的 email 同時寫進 Cloudflare Access 的「客人」policy，他們才登入得了（GUEST_POLICY、GUEST_TOKEN，見 access.js）。
+// 客人能不能登入由 Cloudflare Access 的名單決定，要在 Cloudflare 後台加；這裡的程式刻意不能改那份名單（見 docs/CLOUD.md）。
 import { DurableObject } from 'cloudflare:workers';
 
 const TRASH_DAYS = 30;
 const DAY = 24 * 3600 * 1000;
-const RETRY = 5 * 60 * 1000;
-// policy 至少要有一個條件；沒有客人時放一個不存在的信箱
-const NOBODY = 'nobody@example.com';
 const ACTIVE = '(s.expires IS NULL OR s.expires > ?)';
 
 export class Library extends DurableObject {
@@ -16,7 +13,6 @@ export class Library extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS notebooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL, deleted INTEGER);
       CREATE TABLE IF NOT EXISTS shares (notebook TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (notebook, email));`);
     if (![...this.sql.exec('PRAGMA table_info(shares)')].some(column => column.name === 'expires')) this.sql.exec('ALTER TABLE shares ADD COLUMN expires INTEGER');
-    this.queue = Promise.resolve();
   }
 
   async fetch(request) {
@@ -27,35 +23,12 @@ export class Library extends DurableObject {
 
   one(query, ...values) { return [...this.sql.exec(query, ...values)][0] ?? null; }
 
-  // 目前應該登入得了的客人 → Access 的客人名單。整份改寫，漏掉哪一次都會在下一次補上；排隊做，最後寫的一定是最新的
-  guestList() {
-    const { GUEST_POLICY: target, GUEST_TOKEN: token, GUEST_API: base = 'https://api.cloudflare.com/client/v4' } = this.env;
-    const [account, policy] = String(target ?? '').split('/');
-    if (!account || !policy || !token) return Promise.resolve({ auto: false });
-    return this.queue = this.queue.catch(() => {}).then(async () => {
-      const emails = [...this.sql.exec(`SELECT DISTINCT s.email FROM shares s JOIN notebooks n ON n.id = s.notebook WHERE n.deleted IS NULL AND ${ACTIVE} ORDER BY s.email`, Date.now())].map(row => row.email);
-      let ok = false;
-      try {
-        const response = await fetch(`${base}/accounts/${account}/access/policies/${policy}`, {
-          method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({ name: 'Snake Note 客人（自動）', decision: 'allow', session_duration: '168h', include: (emails.length ? emails : [NOBODY]).map(email => ({ email: { email } })) }),
-        });
-        ok = response.ok;
-        if (!ok) console.error('guest policy', response.status, (await response.text()).slice(0, 300));
-      } catch (error) { console.error('guest policy', error.message); }
-      await this.ctx.storage.put('listStale', !ok);
-      await this.schedule();
-      return { auto: true, ok };
-    });
-  }
-
-  // 下一次要做事的時間：最早到期的分享、每天看一次垃圾桶、登入名單沒更新成功就重試
+  // 下一次要做事的時間：最早到期的分享、每天看一次垃圾桶
   async schedule() {
     const times = [];
     const next = this.one('SELECT MIN(expires) AS at FROM shares').at;
     if (next) times.push(Math.max(next, Date.now()));
     if (this.one('SELECT 1 AS x FROM notebooks WHERE deleted IS NOT NULL LIMIT 1')) times.push(Date.now() + DAY);
-    if (await this.ctx.storage.get('listStale')) times.push(Date.now() + RETRY);
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times)); else await this.ctx.storage.deleteAlarm();
   }
 
@@ -73,7 +46,7 @@ export class Library extends DurableObject {
       this.sql.exec('DELETE FROM shares WHERE notebook = ?', id);
       this.sql.exec('DELETE FROM notebooks WHERE id = ?', id);
     }
-    if (expired.length || await this.ctx.storage.get('listStale')) await this.guestList(); else await this.schedule();
+    await this.schedule();
   }
 }
 
@@ -99,26 +72,19 @@ const ACTIONS = {
   async remove({ id }) {
     this.sql.exec('UPDATE notebooks SET deleted = ? WHERE id = ?', Date.now(), id);
     await this.schedule();
-    await this.guestList();
   },
-  async restore({ id }) { this.sql.exec('UPDATE notebooks SET deleted = NULL WHERE id = ?', id); await this.guestList(); return { ok: true }; },
-  // list：登入名單的狀態 { auto（會自動更新）, ok（上次有更新成功）}
-  async guests({ id }) {
-    const auto = !!(this.env.GUEST_POLICY && this.env.GUEST_TOKEN);
-    return { guests: [...this.sql.exec(`SELECT s.email, s.role, s.expires FROM shares s WHERE s.notebook = ? AND ${ACTIVE} ORDER BY s.created`, id, Date.now())], list: { auto, ok: !await this.ctx.storage.get('listStale') } };
-  },
+  restore({ id }) { this.sql.exec('UPDATE notebooks SET deleted = NULL WHERE id = ?', id); return { ok: true }; },
+  guests({ id }) { return [...this.sql.exec(`SELECT s.email, s.role, s.expires FROM shares s WHERE s.notebook = ? AND ${ACTIVE} ORDER BY s.created`, id, Date.now())]; },
   // expires：到期時間，null＝不限；undefined＝只改權限，期限照舊
   async share({ id, email, role, expires }) {
     const old = this.one('SELECT expires FROM shares WHERE notebook = ? AND email = ?', id, email);
     const until = expires === undefined ? old?.expires ?? null : expires;
     this.sql.exec('INSERT INTO shares (notebook, email, role, created, expires) VALUES (?, ?, ?, ?, ?) ON CONFLICT (notebook, email) DO UPDATE SET role = excluded.role, expires = excluded.expires', id, email, role, Date.now(), until);
     await this.schedule();
-    await this.guestList();
   },
   async unshare({ id, email }) {
     this.sql.exec('DELETE FROM shares WHERE notebook = ? AND email = ?', id, email);
     await this.schedule();
-    await this.guestList();
   },
   shares() {
     return [...this.sql.exec(`SELECT s.notebook, n.name, s.email, s.role, s.expires FROM shares s JOIN notebooks n ON n.id = s.notebook WHERE n.deleted IS NULL AND ${ACTIVE} ORDER BY s.email, n.name`, Date.now())];
