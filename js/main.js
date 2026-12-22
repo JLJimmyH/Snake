@@ -892,6 +892,29 @@ if (vv) {
 // iOS Safari 的整頁縮放手勢
 document.addEventListener('gesturestart', e => e.preventDefault());
 
+// ---------- 新版本提示 ----------
+// 開著的分頁不會自己知道有新版：回到分頁、每 10 分鐘看一次 index.html 的 build 編號，不一樣就問要不要更新。
+// 不自動重新整理，免得打字到一半被打斷；按更新會先存檔
+const updateBar = $('#update-bar');
+let updateDismissed = '';
+async function checkUpdate() {
+  if (document.hidden || !updateBar.hidden) return;
+  try {
+    const res = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+    const latest = /<meta name="build" content="(\w+)"/.exec(await res.text())?.[1];
+    if (latest && latest !== BUILD && latest !== updateDismissed) { updateBar.dataset.build = latest; updateBar.hidden = false; }
+  } catch { /* 離線就算了 */ }
+}
+$('#update-later').addEventListener('click', () => { updateDismissed = updateBar.dataset.build; updateBar.hidden = true; });
+$('#update-go').addEventListener('click', async () => {
+  await flush();
+  await fetch(location.pathname, { cache: 'reload' }).catch(() => {});
+  location.reload();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+setInterval(checkUpdate, 10 * 60 * 1000);
+setTimeout(checkUpdate, 20000);
+
 // ---------- toast ----------
 let toastTimer;
 function toast(msg) {
