@@ -995,6 +995,11 @@ svg.ink path.remote-preview { opacity: .55; }
 .sel-handle[data-transform=rotate] { left: 50%; top: calc(-24px * var(--inv, 1)); cursor: grab; }
 /* 打字時的寬度把手：加粗加高，窄框也保留 */
 #viewport[data-editing] .sel-handle:is([data-transform=e], [data-transform=w]) { width: calc(6px * var(--inv, 1)); height: calc(28px * var(--inv, 1)); border-radius: calc(3px * var(--inv, 1)); }
+/* 手機打字時：把手加大；縮放／小地圖列浮在鍵盤上方會擋住游標，先藏起來 */
+@media (pointer: coarse) {
+  #viewport[data-editing] .sel-handle:is([data-transform=e], [data-transform=w]) { width: calc(8px * var(--inv, 1)); height: calc(36px * var(--inv, 1)); border-radius: calc(4px * var(--inv, 1)); }
+  #viewport[data-editing] ~ #nav { display: none; }
+}
 #viewport[data-editing] .sel-box[data-narrow] .sel-handle:is([data-transform=e], [data-transform=w]) { display: block; }
 /* 框太窄／太矮時藏掉那個方向的邊中把手，只留四角 */
 .sel-box[data-narrow] .sel-handle:is([data-transform=e], [data-transform=w]),
