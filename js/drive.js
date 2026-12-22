@@ -1,5 +1,7 @@
 import { ensure, MAX_BYTES } from './notebook-core.js';
 
+// 公開的 OAuth Client ID，不是密鑰。見 docs/GOOGLE_DRIVE_SETUP.md
+export const GOOGLE_DRIVE_CLIENT_ID = '1026660329414-otfb34lm2i61okamhhjdo6nid9smo92n.apps.googleusercontent.com';
 const API = 'https://www.googleapis.com/drive/v3/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/';
 const APP = 'snake-note-notebook-v1';
@@ -78,13 +80,14 @@ export class DriveClient {
       method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ name: FOLDER, mimeType: FOLDER_TYPE }),
     })).id;
   }
-  async list() {
-    const folders = await this.folders();
-    if (!folders.length) return [];
+  // everything：不限 SnakeNote 資料夾，也包含舊版共用出去的單頁（appProperties kind=page）；雲端版匯入用
+  async list({ everything = false } = {}) {
+    const folders = everything ? [] : await this.folders();
+    if (!everything && !folders.length) return [];
     const result = []; let pageToken;
     const parents = folders.map(id => `'${id}' in parents`).join(' or ');
     do {
-      const params = new URLSearchParams({ q: `(${parents}) and trashed = false and appProperties has { key='app' and value='${APP}' }`, fields: `nextPageToken,files(${FIELDS})`, orderBy: 'modifiedTime desc', pageSize: '100' });
+      const params = new URLSearchParams({ q: `${everything ? '' : `(${parents}) and `}trashed = false and appProperties has { key='app' and value='${APP}' }`, fields: `nextPageToken,files(${FIELDS}${everything ? ',appProperties' : ''})`, orderBy: 'modifiedTime desc', pageSize: '100' });
       if (pageToken) params.set('pageToken', pageToken);
       const page = await this.json('files?' + params);
       result.push(...(page.files ?? [])); pageToken = page.nextPageToken;

@@ -9,3 +9,7 @@ collab-assets/
 .env
 .env.*
 !.env.example
+dist/
+.wrangler/
+.dev.vars*
+backup/

@@ -12,7 +12,7 @@
 
 ## 功能
 
-- 儲存：瀏覽器本機。左上角筆記本名稱 → 存到 Drive／匯出 zip
+- 儲存：瀏覽器本機。右上角的儲存狀態 → 存到 Drive／下載 zip
 - 文字框：Markdown、程式碼區塊（上色、一鍵複製）、`mermaid` 流程圖
 - 打字時：拖曳空白處平移畫布；左右把手調寬度
 - 對齊：多選 → 對齊選單；拖曳時吸附參考線（導覽列可關）
@@ -30,4 +30,6 @@
 
 ## 開發
 
-`python server.py`・[協作設定](collaboration/README.md)・[Drive 設定](docs/GOOGLE_DRIVE_SETUP.md)
+`python server.py`・[Drive 設定](docs/GOOGLE_DRIVE_SETUP.md)
+
+同一份程式部署到自己的 Cloudflare，會多出雲端筆記本：整本同步、多人同時編輯、離線可用，只有名單上的人能登入。見 [docs/CLOUD.md](docs/CLOUD.md)

@@ -1,0 +1,46 @@
+// Snake Note 的 Cloudflare Worker：靜態網站＋雲端筆記本（見 worker/、docs/CLOUD.md）。
+//   測試站：npx wrangler deploy                    → snake-dev，https://snake-dev.g6n4f.com
+//   正式站：npx wrangler deploy --env production   → snake-note，https://note.g6n4f.com
+// 兩個站的資料完全分開。網站前面要有 Cloudflare Access；沒設好以下 secrets 時 /api/ 一律回 503：
+//   ACCESS_TEAM、ACCESS_AUD、MEMBERS（說明見 worker/access.js），備份另外要 BACKUP_ID。repo 是公開的，不要寫在這裡。
+{
+  "name": "snake-dev",
+  "main": "worker/main.js",
+  "compatibility_date": "2026-10-01",
+  // Access 只擋自訂網域，其他入口全部關掉
+  "workers_dev": false,
+  "preview_urls": false,
+  // 只上傳 dist/（scripts/site.mjs 從專案複製網站檔案過去，並打包雲端筆記本的前端）
+  "build": { "command": "node scripts/site.mjs" },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "routes": [{ "pattern": "snake-dev.g6n4f.com", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "LIBRARY", "class_name": "Library" },
+      { "name": "NOTEBOOKS", "class_name": "NotebookRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PageRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["Library", "NotebookRoom"] }
+  ],
+  "observability": { "enabled": true },
+
+  "env": {
+    "production": {
+      "name": "snake-note",
+      "routes": [{ "pattern": "note.g6n4f.com", "custom_domain": true }],
+      // durable_objects 不會從上面繼承，要再寫一次
+      "durable_objects": {
+        "bindings": [
+          { "name": "LIBRARY", "class_name": "Library" },
+          { "name": "NOTEBOOKS", "class_name": "NotebookRoom" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["PageRoom"] },
+        { "tag": "v2", "new_sqlite_classes": ["Library", "NotebookRoom"] }
+      ]
+    }
+  }
+}

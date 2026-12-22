@@ -1,4 +1,4 @@
-import { db, uid, newNotebook, pagesOf } from './db.js';
+import { db, uid, newNotebook, pagesOf, deletePages } from './db.js';
 import { setupAppearance } from './appearance.js';
 import { setupShortcuts } from './shortcuts.js';
 import { setupInputMode } from './input-mode.js';
@@ -11,6 +11,7 @@ import { setupExport } from './export.js';
 import { setupSearch } from './search.js';
 import { htmlToMarkdown, htmlToText, fenceCode } from './markdown.js';
 import { BUILD } from './build.js';
+import { CLOUD } from './cloud-api.js';
 
 // index.html 跟 JS 不是同一版（瀏覽器快取了舊的 index.html，見 scripts/stamp.mjs）：
 // 重新抓 index.html 再重新整理，每一版只試一次；在任何用到畫面元素的程式之前檢查
@@ -36,14 +37,15 @@ let pages = [];          // 只有目前筆記本的頁面
 let current = null;
 let saveTimer = null;
 let contentChanged = false;
-let collaboration = null;
+let cloud = null;         // 雲端筆記本（js/cloud.js）；只有部署到 Cloudflare 的版本才有
+let seeded = null;        // 這次載入才建立的教學筆記本（第一次打開這個網站）
+let readOnly = false;     // 目前這本只能看（分享給我的唯讀筆記本，或雲端程式沒載入）
 let ai = null;
 let search = null;
-let lastLocalPage = null;
 let contextReady = false; // Board 建構時就會通知，等工具列的元素都準備好再更新
 
 const board = new Board($('#viewport'), {
-  onChange: () => { contentChanged = true; scheduleSave(); refreshNav(); search?.changed(); },
+  onChange: () => { contentChanged = true; cloud?.changed(); scheduleSave(); refreshNav(); search?.changed(); },
   onRemote: () => { refreshNav(); search?.changed(); },
   onLoad: () => search?.loaded(),
   onView: (v, silent) => {
@@ -71,8 +73,7 @@ try {
 function setSaveState(t) { $('#save-state').textContent = t; }
 
 function scheduleSave() {
-  if (!current && !collaboration?.active) return;
-  collaboration?.changed();
+  if (!current) return;
   setSaveState('編輯中…');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 500);
@@ -81,12 +82,6 @@ function scheduleSave() {
 async function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (collaboration?.active) {
-    contentChanged = false;
-    await collaboration.saved();
-    setSaveState('已存於本機');
-    return;
-  }
   if (!current) return;
   await db.put('docs', { pageId: current, items: board.items, view: board.view });
   setSaveState('已儲存');
@@ -100,6 +95,7 @@ async function saveNow() {
 async function markChanged() {
   if (!notebookId) return;
   await db.update('notebooks', notebookId, nb => nb && { ...nb, changes: nb.changes + 1 });
+  await cloud?.treeChanged();
   notebooks?.changed();
 }
 
@@ -195,12 +191,14 @@ async function seed() {
 
 async function openPage(id) {
   await flush();
-  await collaboration?.detach();
+  if (!byId(id)) return;
+  await cloud?.leavePage();
   current = id;
-  lastLocalPage = id;
-  $('#page-title').readOnly = false;
+  $('#page-title').readOnly = readOnly;
   board.load(await db.get('docs', id));
   setSaveState('');
+  await cloud?.openPage(id);
+  if (readOnly) board.setReadOnly(true);
   db.update('notebooks', notebookId, nb => nb && { ...nb, lastPage: id });
   for (const a of ancestors(id)) {
     if (!a.open) {
@@ -213,6 +211,8 @@ async function openPage(id) {
 }
 
 async function addPage(parentId) {
+  if (readOnly) return;
+  if (!byId(parentId)) parentId = null;
   const p = await createPage(parentId, '');
   markChanged();
   await openPage(p.id);
@@ -222,6 +222,7 @@ async function addPage(parentId) {
 
 async function renamePage(id) {
   const p = byId(id);
+  if (!p) return;
   const t = prompt('頁面名稱', p.title);
   if (t === null) return;
   p.title = t.trim();
@@ -231,7 +232,10 @@ async function renamePage(id) {
   renderHeader();
 }
 
-async function swapOrder(a, b) {
+// 選單打開之後，別人可能剛好刪掉或改了這一頁：動作當下用 ID 重新找
+async function swapOrder(idA, idB) {
+  const a = byId(idA), b = byId(idB);
+  if (!a || !b) return;
   [a.order, b.order] = [b.order, a.order];
   await Promise.all([savePage(a), savePage(b)]);
   markChanged();
@@ -240,6 +244,7 @@ async function swapOrder(a, b) {
 
 async function movePage(id, parentId) {
   const p = byId(id);
+  if (!p || (parentId !== null && !byId(parentId))) return;
   const sibs = kids(parentId).filter(x => x !== p);
   p.parentId = parentId;
   p.order = sibs.length ? sibs[sibs.length - 1].order + 1 : 0;
@@ -256,6 +261,7 @@ async function movePage(id, parentId) {
 
 async function deletePage(id) {
   const p = byId(id);
+  if (!p) return;
   const ids = [id, ...descendants(id)];
   const extra = ids.length > 1 ? `及底下 ${ids.length - 1} 個子頁面` : '';
   if (!confirm(`確定刪除「${p.title || '未命名'}」${extra}？`)) return;
@@ -265,17 +271,12 @@ async function deletePage(id) {
     saveTimer = null;
     current = null;
   }
-  for (const pid of ids) {
-    const doc = await db.get('docs', pid);
-    for (const it of doc?.items ?? []) if (it.type === 'image') await db.del('blobs', it.blobId);
-    await db.del('docs', pid);
-    await db.del('pages', pid);
-  }
+  await deletePages(ids);
   pages = pages.filter(x => !ids.includes(x.id));
-  markChanged();
+  const next = current ? null : kids(null)[0] ?? await createPage(null, '');
+  await markChanged();
 
-  if (!current) {
-    const next = kids(null)[0] ?? await createPage(null, '');
+  if (next) {
     await openPage(next.id);
   } else {
     renderTree();
@@ -300,6 +301,12 @@ function renderTree() {
         <button class="row-btn" data-act="add" title="新增子頁面">＋</button>
         <button class="row-btn" data-act="more" title="更多">⋯</button>`;
       row.querySelector('.pg-title').textContent = p.title || '未命名';
+      // 其他人正在看哪一頁
+      for (const person of notebooks?.peopleOn(p.id) ?? []) {
+        const dot = Object.assign(document.createElement('span'), { className: 'pg-peer', title: person.name });
+        dot.style.setProperty('--peer', person.color);
+        row.querySelector('.pg-title').after(dot);
+      }
       tree.append(row);
       if (n && p.open) walk(p.id, depth + 1);
     }
@@ -321,6 +328,7 @@ $('#tree').addEventListener('click', async e => {
   const row = e.target.closest('.row');
   if (!row) return;
   const id = row.dataset.id;
+  if (!byId(id)) return;  // 剛被別人刪掉，畫面還沒更新
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'toggle') {
     const p = byId(id);
@@ -391,19 +399,21 @@ document.addEventListener('pointerdown', e => {
 
 function pageMenu(rect, id) {
   const p = byId(id);
+  if (!p || readOnly) return;
   const sibs = kids(p.parentId ?? null);
   const i = sibs.indexOf(p);
   showMenu(rect, [
     { label: '＋ 新增子頁面', run: () => addPage(id) },
     { label: '✎ 重新命名', run: () => renamePage(id) },
-    { label: '↑ 上移', disabled: i === 0, run: () => swapOrder(p, sibs[i - 1]) },
-    { label: '↓ 下移', disabled: i === sibs.length - 1, run: () => swapOrder(p, sibs[i + 1]) },
+    { label: '↑ 上移', disabled: i === 0, run: () => swapOrder(id, sibs[i - 1].id) },
+    { label: '↓ 下移', disabled: i === sibs.length - 1, run: () => swapOrder(id, sibs[i + 1].id) },
     { label: '⇢ 移動到…', run: () => moveMenu(rect, id) },
     { label: '🗑 刪除', danger: true, run: () => deletePage(id) },
   ]);
 }
 
 function moveMenu(rect, id) {
+  if (!byId(id)) return;
   const banned = new Set([id, ...descendants(id)]);
   const entries = [
     { head: '移動到…' },
@@ -424,8 +434,30 @@ function moveMenu(rect, id) {
   showMenu(rect, entries);
 }
 
-// ---------- 側欄開關 ----------
+// ---------- 側欄開關、分頁 ----------
 function closeSidebar() { document.body.classList.remove('sb-open'); }
+
+// 側欄兩層：上層是所有筆記本與共用頁面（js/library.js），點頂部的「筆記本名稱 ›」進去、點清單上的筆記本或 ‹ 回來；
+// 下層是目前這本筆記本，分頁有頁面（頁面樹）／搜尋（整本筆記本）
+function setLevel(library) {
+  $('#sidebar').dataset.level = library ? 'library' : 'notebook';
+  $('#library-pane').hidden = !library;
+  $('#nb-button').setAttribute('aria-expanded', String(library));
+  if (library) notebooks?.showLibrary();
+}
+// 換到目前這本筆記本的 name 分頁（也會離開上層）
+function setTab(name) {
+  setLevel(false);
+  for (const key of ['pages', 'search']) {
+    $(`#${key}-pane`).hidden = key !== name;
+    $(`#tab-${key}`).setAttribute('aria-selected', String(key === name));
+  }
+  search?.tab(name);
+}
+$('#tab-pages').addEventListener('click', () => setTab('pages'));
+$('#tab-search').addEventListener('click', () => { setTab('search'); $('#sp-input').focus(); });
+$('#nb-button').addEventListener('click', () => setLevel(true));
+$('#lib-back').addEventListener('click', () => setLevel(false));
 
 $('#sb-toggle').addEventListener('click', () => {
   if (isMobile()) document.body.classList.toggle('sb-open');
@@ -928,20 +960,6 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
-// Static hosting keeps local notes usable and explains collaboration status.
-function showLocalCollaborationInfo() {
-  const dialog = $('#collab-dialog');
-  $('#collab-mode').textContent = '此網站目前使用本機儲存，多人協作尚未啟用。';
-  $('#collab-user').textContent = '筆記會先儲存在目前裝置；可從左上角的筆記本選單存到自己的 Google Drive 或匯出 zip。多人即時同步尚未啟用。';
-  $('#collab-pages').textContent = '你可以繼續新增頁面、書寫、插入圖片與使用復原／重做。帳號登入、分享及多人共同編輯需等協作服務啟用。';
-  for (const id of ['collab-login', 'collab-logout', 'collab-copy', 'demo-accounts', 'collab-share']) $('#' + id).hidden = true;
-  $('.collab-help').hidden = true;
-  $('#collab-button').hidden = false;
-  $('#collab-button').textContent = '協作說明';
-  $('#collab-button').addEventListener('click', () => dialog.showModal());
-  $('#collab-close').addEventListener('click', () => dialog.close());
-}
-
 // ---------- 筆記本 ----------
 async function createNotebook(name) {
   const id = uid();
@@ -953,17 +971,25 @@ async function switchNotebook(id) {
   await flush();
   const nb = await db.get('notebooks', id);
   if (!nb) throw new Error('找不到這本筆記本');
+  await cloud?.open(nb);
+  setReadOnly(!!nb.cloud && (!cloud || nb.cloud.role !== 'editor'));
   notebookId = id;
   try { sessionStorage.setItem('notebook', id); } catch { /* ignore */ }
   db.put('meta', id, 'lastNotebook');
   current = null;
   pages = await pagesOf(id);
-  if (!pages.length) await createPage(null, '');
+  if (!pages.length) { await createPage(null, ''); if (nb.cloud) await cloud?.treeChanged(); }
   await openPage(byId(nb.lastPage) ? nb.lastPage : kids(null)[0].id);
   notebooks?.render();
 }
 
-// 從 Drive 同步後重新載入：畫布上的舊內容已被取代，丟掉，不能再存回去
+function setReadOnly(value) {
+  readOnly = value;
+  document.body.classList.toggle('nb-readonly', value);
+  $('#page-title').readOnly = value;
+}
+
+// 同步換掉內容後重新載入：畫布上的舊內容已被取代，丟掉，不能再存回去
 async function reloadNotebook(id) {
   current = null;
   clearTimeout(saveTimer);
@@ -971,6 +997,22 @@ async function reloadNotebook(id) {
   board.commitText();
   contentChanged = false;
   await switchNotebook(id);
+}
+
+// 使用者沒在畫、沒在打字、也沒有還沒存進 IndexedDB 的變更：同步可以換掉內容
+const idle = () => !saveTimer && !board.editing && !board.action && !board.pointers.size;
+
+// 同步把別台裝置的變更合併進來之後：更新頁面樹；目前這頁有變就換上新內容，不動畫面位置與正在進行的手勢
+async function refreshNotebook(id) {
+  if (id !== notebookId) return;
+  pages = await pagesOf(id);
+  if (!current) { renderTree(); return; }
+  if (!byId(current)) { await reloadNotebook(id); return; }
+  // 雲端筆記本的內容由 js/cloud.js 直接換到畫布上，這裡只管檔案同步帶來的
+  const items = (await db.get('docs', current))?.items ?? [];
+  if (!cloud?.active && JSON.stringify(items) !== JSON.stringify(board.items)) board.applyRemote(items);
+  renderTree();
+  renderHeader();
 }
 
 // 這個分頁上次開的 → 任何分頁最後開的 → 最早建立的；全新安裝則建立含教學的「我的筆記」
@@ -981,7 +1023,7 @@ async function initialNotebook() {
   const last = await db.get('meta', 'lastNotebook');
   const found = [saved, last].find(id => list.some(nb => nb.id === id)) ?? list.sort((a, b) => a.created - b.created)[0]?.id;
   if (found) return found;
-  notebookId = await createNotebook('我的筆記');
+  seeded = notebookId = await createNotebook('我的筆記');
   await seed();
   return notebookId;
 }
@@ -1009,7 +1051,7 @@ async function init() {
   ai = optional('AI', () => setupAi({ board, title: () => $('#page-title').value, toast, showMenu, pasteContent, share: ids => share?.open(ids) }));
   share = optional('分享', () => setupExport({ board, title: () => $('#page-title').value, toast, ai }));
   search = optional('搜尋', () => setupSearch({
-    board, minimap, refreshNav, hideSidebar: closeSidebar, top: () => $('#viewport').offsetTop,
+    board, minimap, refreshNav, hideSidebar: closeSidebar, showTab: setTab, top: () => $('#viewport').offsetTop,
     showSidebar: () => isMobile() ? document.body.classList.add('sb-open') : document.body.classList.remove('sb-collapsed'),
     pages: () => treeOrder().map(p => ({
       id: p.id, title: p.title || '未命名', crumbs: ancestors(p.id).map(a => a.title || '未命名').join(' / '),
@@ -1021,30 +1063,39 @@ async function init() {
   $('#find-button').addEventListener('click', () => search?.open());
   setTool('select');
   notebooks = optional('筆記本選單', () => setupNotebooks({
-    current: () => notebookId, switchTo: switchNotebook, reload: reloadNotebook, create: createNotebook, flush, persist, showMenu, toast,
+    current: () => notebookId, switchTo: switchNotebook, create: createNotebook, flush, persist, idle, refresh: refreshNotebook, reload: reloadNotebook, showMenu, toast,
+    showTab: setTab, openPage: id => { if (byId(id)) return openPage(id); }, currentPage: () => current,
   }));
-  await switchNotebook(await initialNotebook());
-  try {
-    const response = await fetch(new URL('api/config', document.baseURI));
-    if (response.ok) {
-      const { setupCollaboration } = await import('/collab-assets/collaboration.js');
-      collaboration = await setupCollaboration({
-        board, beforeOpen: flush, localPage: () => byId(current), toast,
-        onOpen: page => {
-          current = null;
-          $('#page-title').value = page.title;
-          $('#page-title').readOnly = true;
-          $('#crumbs').textContent = '協作頁面';
-          document.title = page.title + ' - 協作筆記';
-          renderTree(); setSaveState('');
-        },
-        onLeave: () => openPage(byId(lastLocalPage) ? lastLocalPage : kids(null)[0].id),
+  if (CLOUD) {
+    try {
+      const { setupCloud } = await import(new URL('cloud-assets/cloud.js?v=' + BUILD, document.baseURI));
+      cloud = await setupCloud({
+        board, onStatus: cloudStatus, onPeople: () => { notebooks?.renderPeople(); renderTree(); },
+        onTree: id => refreshNotebook(id), onName: (id, name) => notebooks?.renamed(id, name),
       });
-    } else showLocalCollaborationInfo();
-  } catch (error) {
-    showLocalCollaborationInfo();
-    toast('協作服務無法啟動：' + error.message);
+      notebooks?.cloudReady(cloud);
+    } catch (error) {
+      console.error(error);
+      toast('雲端功能載入失敗，雲端筆記本先只能看：' + error.message);
+    }
   }
+  await switchNotebook(await initialNotebook());
+  if (cloud) await notebooks?.startCloud(seeded);
+  if (CLOUD) {
+    // 離線也打得開；請瀏覽器不要在空間不足時清掉這個網站的資料
+    navigator.serviceWorker?.register('sw.js').catch(error => console.warn('離線外殼沒有裝好', error));
+    navigator.storage?.persist?.().catch(() => {});
+  }
+}
+
+// 雲端筆記本的權限變了（改成唯讀、不再分享給我）：畫面跟著鎖住或打開
+function cloudStatus() {
+  const engine = cloud?.active;
+  if (engine && readOnly === engine.editable) {
+    setReadOnly(!engine.editable);
+    board.setReadOnly(readOnly);
+  }
+  notebooks?.render();
 }
 
 init().catch(err => {

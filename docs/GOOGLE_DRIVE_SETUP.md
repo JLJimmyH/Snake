@@ -89,7 +89,7 @@ Google 可能同時顯示 Client secret；本專案不用它，請不要填到�
 
 ## 5. 設定網站的 Client ID
 
-修改儲存庫的 `js/drive-config.js`：
+修改儲存庫的 `js/drive.js`：
 
 ```js
 export const GOOGLE_DRIVE_CLIENT_ID = '你的公開 Client ID.apps.googleusercontent.com';

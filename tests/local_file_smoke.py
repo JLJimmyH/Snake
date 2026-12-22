@@ -4,7 +4,7 @@ text editing, load a file changed elsewhere, conflicts, a missing file, permissi
 import os, re
 from playwright.sync_api import sync_playwright, expect
 BASE=os.environ.get('NOTE_TEST_ORIGIN','http://127.0.0.1:8031')
-SAVED,UNSAVED,TROUBLE='已儲存','儲存 (Ctrl+S)','同步需要處理'
+SAVED,UNSAVED,TROUBLE=re.compile('^已存到「'),re.compile('^寫入「'),'本機檔案需要處理'
 
 PICKERS="""
 window.__pick='notes.zip';
@@ -18,6 +18,14 @@ proto.requestPermission=function(){window.__asked=(window.__asked||0)+1;localSto
 """
 
 def read(page, name):
+    # 程式可能正好在寫這個檔案（createWritable 換檔的瞬間讀不到），稍等再讀
+    for attempt in range(5):
+        try: return read_once(page, name)
+        except Exception as error:
+            if 'NotReadableError' not in str(error) or attempt == 4: raise
+            page.wait_for_timeout(200)
+
+def read_once(page, name):
     return page.evaluate("""async name => {
       const {unpackNotebook}=await import('./js/notebook-core.js');
       const file=await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile();
@@ -26,25 +34,33 @@ def read(page, name):
               texts:c.docs.flatMap(d=>d.items).filter(i=>i.type==='text').map(i=>i.text),modified:file.lastModified};
     }""",name)
 
-def write_external(page, name, title):
-    """Another computer (e.g. through OneDrive) replaces the file with a one-page notebook."""
-    page.evaluate("""async ([name,title]) => {
+def write_external(page, name, title, texts=()):
+    """Another computer (e.g. through OneDrive) replaces the file with a one-page notebook (page ID p1)."""
+    page.evaluate("""async ([name,title,texts]) => {
       const {packNotebook}=await import('./js/notebook-core.js');
-      const blob=await packNotebook({name:'x',pages:[{id:'p1',title,order:0}],docs:[{pageId:'p1',view:{x:0,y:0,s:1},items:[]}],blobs:new Map()});
+      const items=texts.map((text,i)=>({id:'t'+i,type:'text',x:0,y:i*40,size:18,text}));
+      const blob=await packNotebook({name:'我的筆記',pages:[{id:'p1',title,order:0}],docs:[{pageId:'p1',view:{x:0,y:0,s:1},items}],blobs:new Map()});
       await new Promise(r=>setTimeout(r,20));  // lastModified 一定不同
       const w=await (await (await navigator.storage.getDirectory()).getFileHandle(name)).createWritable();
       await w.write(blob);await w.close();
-    }""",[name,title])
+    }""",[name,title,list(texts)])
 
 def notebook(page):
     return page.evaluate("""async()=>{const {db}=await import('./js/db.js');return db.get('notebooks',sessionStorage.getItem('notebook'))}""")
 
-def menu(page, label):
-    page.locator('#nb-button').click()
+def lib(page):
+    if page.locator('#library-pane').is_hidden(): page.locator('#nb-button').click()
+
+def book_row(page, name):
+    lib(page)
+    return page.locator('#library .lib-row[data-notebook]').filter(has=page.locator('.lib-name',has_text=re.compile('^'+re.escape(name)+'$')))
+
+def book_menu(page, name, label):
+    row=book_row(page,name);row.hover();row.locator('[data-act=more]').click()
     page.locator('#menu button',has_text=label).first.click()
 
 def sync_dialog(page):
-    if not page.locator('#sync-dialog').is_visible(): menu(page,'儲存與同步')
+    if not page.locator('#sync-dialog').is_visible(): page.locator('#sync-button').click()
     return page.locator('#sync-local')
 
 def close_dialog(page):
@@ -80,18 +96,17 @@ with sync_playwright() as pw:
 
     # 1. 選擇檔案：馬上寫一次，預設檔名是筆記本名稱
     local=sync_dialog(page)
-    expect(local).to_contain_text('未連結')
+    expect(local).to_contain_text('沒有同步到檔案')
     local.locator('button',has_text='選擇檔案').click()
     toast(page,'已同步到「notes.zip」')
     assert page.evaluate('window.__suggested')=='我的筆記.zip'
-    expect(local).to_contain_text(re.compile(r'notes\.zip · \d\d:\d\d 已自動同步'))
+    expect(local).to_contain_text(re.compile(r'notes\.zip，\d\d:\d\d 已存'))
     close_dialog(page)
     first=read(page,'notes.zip')
     assert '歡迎使用' in first['titles'] and first['strokes']==0,first
     synced(page)
-    page.locator('#nb-button').click()
-    expect(page.locator('#menu button',has_text='我的筆記').locator('.menu-hint')).to_have_text('💾')
-    page.evaluate("document.querySelector('#menu').hidden = true")
+    expect(book_row(page,'我的筆記').locator('.lib-status')).to_have_text('notes.zip')
+    book_row(page,'我的筆記').click()
     print('PASS: link a file and write it right away')
 
     # 2. 有變更：停手 5 秒後自動寫入
@@ -123,21 +138,40 @@ with sync_playwright() as pw:
     synced(page)
     print('PASS: a file changed elsewhere is loaded when there are no local changes')
 
-    # 5. 兩邊都改過：暫停，選「用這台覆蓋」
+    # 5. 兩邊都改過、改的地方不同：自動合併後寫回（這台的筆跡＋檔案那邊的新標題）
     draw(page,40)
     write_external(page,'notes.zip','又被改了')
+    page.reload();page.wait_for_selector('.row.active')
+    expect(page.locator('#page-title')).to_have_value('又被改了')
+    until(lambda: read(page,'notes.zip')['titles']==['又被改了'] and read(page,'notes.zip')['strokes']==1)
+    synced(page)
+    # 兩邊都改了同一頁的內容：這台的留著，檔案那邊的存成衝突副本
+    draw(page,80)
+    write_external(page,'notes.zip','又被改了',['檔案那邊寫的'])
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    toast(page,'存成「（衝突副本）」頁面')
+    expect(page.locator('#tree .pg-title',has_text='又被改了（衝突副本）')).to_have_count(1)
+    until(lambda: sorted(read(page,'notes.zip')['titles'])==['又被改了','又被改了（衝突副本）'] and read(page,'notes.zip')['strokes']==2
+          and read(page,'notes.zip')['texts']==['檔案那邊寫的'])
+    synced(page)
+    print('PASS: changes on both sides are merged page by page')
+
+    # 舊版留下的紀錄沒有快照、兩邊都改過：暫停，選「用這台覆蓋」
+    def drop_base(): page.evaluate("""async()=>{const {db}=await import('./js/db.js');const id=sessionStorage.getItem('notebook');await db.update('notebooks',id,nb=>{delete nb.local.base;return nb})}""")
+    drop_base();draw(page,120)
+    write_external(page,'notes.zip','舊版')
     expect(page.locator('#sync-button')).to_have_attribute('aria-label',TROUBLE,timeout=15000)
-    expect(page.locator('#sync-button')).to_have_class(re.compile('warn'))
+    expect(page.locator('#sync-button')).to_have_attribute('data-tone','warn')
     page.locator('#sync-button').click()  # 有狀況：打開視窗
     local=page.locator('#sync-local')
     expect(local).to_contain_text('檔案在別處被改過')
     local.locator('button',has_text='用這台覆蓋').click()
-    expect(local).to_contain_text('已自動同步')
+    expect(local).to_contain_text('已存')
     close_dialog(page)
-    until(lambda: read(page,'notes.zip')['titles']==['外部修改'] and read(page,'notes.zip')['strokes']==1)
+    until(lambda: sorted(read(page,'notes.zip')['titles'])==['又被改了','又被改了（衝突副本）'] and read(page,'notes.zip')['strokes']==3)
     synced(page)
     # 再來一次，這次選「載入檔案內容」
-    draw(page,80)
+    drop_base();draw(page,160)
     write_external(page,'notes.zip','用檔案的')
     expect(page.locator('#sync-button')).to_have_attribute('aria-label',TROUBLE,timeout=15000)
     page.locator('#sync-button').click()
@@ -148,9 +182,9 @@ with sync_playwright() as pw:
     close_dialog(page)
     expect(page.locator('#page-title')).to_have_value('用檔案的')
     synced(page)
-    print('PASS: conflicts pause syncing until the user overwrites or loads the file')
+    print('PASS: without a snapshot, conflicts pause syncing until the user overwrites or loads the file')
 
-    # 6. 重開瀏覽器後要重新允許：顯示警告，按「繼續同步」
+    # 6. 重開瀏覽器後要重新允許：顯示警告，按「允許存取」
     page.evaluate("localStorage.setItem('testPerm','prompt')")
     page.reload();page.wait_for_selector('.row.active')
     expect(page.locator('#sync-button')).to_have_attribute('aria-label',TROUBLE)
@@ -158,9 +192,9 @@ with sync_playwright() as pw:
     page.wait_for_timeout(5500)
     assert read(page,'notes.zip')['strokes']==0  # 沒有權限不會寫
     page.locator('#sync-button').click()
-    expect(page.locator('#sync-local')).to_contain_text('要允許存取檔案')
-    page.locator('#sync-local button',has_text='繼續同步').click()
-    expect(page.locator('#sync-local')).to_contain_text('已自動同步',timeout=15000)
+    expect(page.locator('#sync-local')).to_contain_text('沒有存取檔案的權限')
+    page.locator('#sync-local button',has_text='允許存取').click()
+    expect(page.locator('#sync-local')).to_contain_text('已存',timeout=15000)
     close_dialog(page)
     assert page.evaluate('window.__asked')==1
     until(lambda: read(page,'notes.zip')['strokes']==1)
@@ -184,29 +218,29 @@ with sync_playwright() as pw:
     before=read(page,'moved.zip')
     sync_dialog(page).locator('button',has_text='停止同步').click()
     toast(page,'已停止同步')
-    expect(page.locator('#sync-local')).to_contain_text('未連結')
+    expect(page.locator('#sync-local')).to_contain_text('沒有同步到檔案')
     close_dialog(page)
     draw(page,120);page.wait_for_timeout(5500)
     assert read(page,'moved.zip')==before
     print('PASS: stop syncing keeps the file and stops writing')
 
     # 9. 從本機檔案開啟：成為新的一本，之後的變更寫回這個檔案；同一個檔案再開一次只會切換
-    menu(page,'開啟');page.locator('#menu button',has_text='本機檔案').click()
+    lib(page);page.locator('#library .lib-local').click()
     toast(page,'已開啟「moved」')
     expect(page.locator('#nb-name')).to_have_text('moved')
     assert notebook(page)['local']['fileName']=='moved.zip'
     draw(page,160)
     until(lambda: read(page,'moved.zip')['strokes']==3)
     synced(page)
-    menu(page,'我的筆記');expect(page.locator('#nb-name')).to_have_text('我的筆記')
-    menu(page,'開啟');page.locator('#menu button',has_text='本機檔案').click()
+    book_row(page,'我的筆記').click();expect(page.locator('#nb-name')).to_have_text('我的筆記')
+    lib(page);page.locator('#library .lib-local').click()
     expect(page.locator('#nb-name')).to_have_text('moved')
     assert len(page.evaluate("async()=>{const {db}=await import('./js/db.js');return db.getAll('notebooks')}"))==2
     print('PASS: open a local file and keep syncing back to it; reopening switches')
 
-    # 10. 關閉有同步的筆記本：不會說「永久刪除」，檔案保留
+    # 10. 從這台移除有同步的筆記本：不用確認，檔案保留
     count=len(confirms)
-    menu(page,'關閉筆記本');toast(page,'已關閉「moved」')
+    book_menu(page,'moved','從這台移除');toast(page,'已從這台移除「moved」，本機檔案「moved.zip」保留')
     assert len(confirms)==count,confirms[count:]
     assert read(page,'moved.zip')['strokes']==3
     print('PASS: closing a synced notebook keeps the file and does not warn')
