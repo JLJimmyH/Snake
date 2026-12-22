@@ -1,10 +1,12 @@
-// 分享一本雲端筆記本：給誰（email＋可編輯／唯讀）、連結與 QR code。還有「所有分享」與「垃圾桶」。
-// 能不能登入網站由 Cloudflare Access 的名單決定，這裡決定登入之後看得到哪幾本。
+// 分享一本雲端筆記本：給誰（email、可編輯／唯讀、到什麼時候）、連結與 QR code。還有「所有分享」與「垃圾桶」。
+// 加進來的 email 由 worker/library.js 自動放進 Cloudflare Access 的登入名單，移除或到期就拿掉。
 import { get, send } from './cloud-api.js';
 
 const $ = selector => document.querySelector(selector);
 const el = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
 const ROLE = { editor: '可編輯', viewer: '唯讀' };
+const DAYS = { 1: '1 天', 7: '7 天', 30: '30 天', '': '不限時間' };
+const until = expires => expires ? new Date(expires).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' 到期' : '不限時間';
 export const linkTo = (id, page) => { const url = new URL(document.baseURI); url.hash = ''; url.search = new URLSearchParams({ n: id, ...(page ? { p: page } : {}) }); return url.href; };
 
 export function setupShare({ qr, me, toast, onChanged, openCloud }) {
@@ -18,12 +20,13 @@ export function setupShare({ qr, me, toast, onChanged, openCloud }) {
   $('#share-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
 
-  function roleSelect(value) {
+  function pick(options, value, label) {
     const select = el('select');
-    for (const [key, label] of Object.entries(ROLE)) select.append(new Option(label, key, false, key === value));
-    select.setAttribute('aria-label', '權限');
+    for (const [key, text] of options) select.append(new Option(text, key, false, key === value));
+    select.setAttribute('aria-label', label);
     return select;
   }
+  const roleSelect = value => pick(Object.entries(ROLE), value, '權限');
   function person(email, note, role, onRole, onRemove) {
     const line = el('div', undefined, 'share-person'), who = el('div'), tools = el('span', undefined, 'share-tools');
     who.append(el('strong', email));
@@ -45,22 +48,26 @@ export function setupShare({ qr, me, toast, onChanged, openCloud }) {
     side.append(el('p', link, 'share-url'), copy);
     const linkBox = el('section', undefined, 'share-links');
     linkBox.append(code, side);
-    const draw = guests => {
-      people.replaceChildren(...guests.map(({ email, role }) => person(email, '', role,
+    const note = el('p', undefined, 'drive-muted');
+    const draw = ({ guests, list }) => {
+      note.textContent = !list.auto ? '新的 email 也要加進 Cloudflare Access 名單才能登入' : list.ok ? '' : '登入名單還沒更新成功，5 分鐘後會再試';
+      people.replaceChildren(...guests.map(({ email, role, expires }) => person(email, until(expires), role,
         next => change('PUT', { email, role: next }), () => change('DELETE', { email }))));
       if (!guests.length) people.append(el('p', '沒有分享給其他人', 'drive-muted'));
     };
     const change = async (method, data) => { draw(await send(method, `notebooks/${id}/guests`, data)); onChanged(); };
     if (me().member) {
-      const email = el('input'), role = roleSelect('editor'), button = el('button', '加入', 'collab-primary');
+      const email = el('input'), role = roleSelect('editor'), days = pick([['1', DAYS[1]], ['7', DAYS[7]], ['30', DAYS[30]], ['', DAYS['']]], '7', '期限'), button = el('button', '加入', 'collab-primary');
       email.type = 'email'; email.required = true; email.placeholder = 'email'; email.autocomplete = 'email'; email.setAttribute('aria-label', 'email');
-      form.append(email, role, button);
+      form.append(email, role, days, button);
       form.addEventListener('submit', event => {
         event.preventDefault();
-        run(async () => { await change('PUT', { email: email.value, role: role.value }); email.value = ''; });
+        run(async () => { button.disabled = true;
+          try { await change('PUT', { email: email.value, role: role.value, days: days.value ? Number(days.value) : null }); toast(`已分享給 ${email.value}，把連結傳給對方就可以登入`); email.value = ''; }
+          finally { button.disabled = false; } });
       });
       people.append(el('p', '讀取中…', 'drive-muted'));
-      show(`分享「${nb.name}」`, form, people, el('p', '新的 email 也要加進 Cloudflare Access 名單才能登入', 'drive-muted'), linkBox);
+      show(`分享「${nb.name}」`, form, people, note, linkBox);
       await run(async () => draw(await get(`notebooks/${id}/guests`)));
     } else show(`分享「${nb.name}」`, linkBox);
   }
@@ -71,7 +78,7 @@ export function setupShare({ qr, me, toast, onChanged, openCloud }) {
       const groups = Map.groupBy(rows, row => row.email), nodes = [];
       for (const [email, books] of groups) {
         nodes.push(el('h3', email));
-        for (const { notebook, name, role } of books) nodes.push(person(name, '', role,
+        for (const { notebook, name, role, expires } of books) nodes.push(person(name, until(expires), role,
           async next => { await send('PUT', `notebooks/${notebook}/guests`, { email, role: next }); onChanged(); },
           async () => { await send('DELETE', `notebooks/${notebook}/guests`, { email }); onChanged(); draw(await get('shares')); }));
       }

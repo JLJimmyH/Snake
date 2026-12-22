@@ -20,6 +20,9 @@ def api(path, email=AMY, method='GET', data=None, jwt=None):
         with urllib.request.urlopen(request) as r: return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e: return e.code, None
 
+def allowed():
+    """Emails the Worker last wrote to the guests' Access policy."""
+    policy = json.loads(urllib.request.urlopen(TEAM + '/policy').read()); return policy and [i['email']['email'] for i in policy['include']]
 def start():
     # 在副本裡打包與執行，同時跑好幾份測試不會互相蓋掉 dist/
     site = os.path.join(TMP, 'site')
@@ -27,7 +30,7 @@ def start():
     os.symlink(os.path.join(ROOT, 'node_modules'), os.path.join(site, 'node_modules'))
     log = open(os.path.join(TMP, 'wrangler.log'), 'w')
     procs = [subprocess.Popen(['node', 'tests/fake-access.mjs', str(ACCESS), 'test-aud'], cwd=ROOT)]
-    values = {'ACCESS_TEAM': TEAM, 'ACCESS_AUD': 'test-aud', 'MEMBERS': f'{AMY}=Amy,{BEN}=Ben', 'BACKUP_ID': 'backup.access'}
+    values = {'ACCESS_TEAM': TEAM, 'ACCESS_AUD': 'test-aud', 'MEMBERS': f'{AMY}=Amy,{BEN}=Ben', 'BACKUP_ID': 'backup.access', 'GUEST_POLICY': 'acc/guests', 'GUEST_TOKEN': 'guest-token', 'GUEST_API': TEAM}
     procs.append(subprocess.Popen(['node', 'node_modules/wrangler/bin/wrangler.js', 'dev', '--port', str(PORT), '--ip', '127.0.0.1', '--inspector-port', str(INSPECT), '--local-upstream', f'127.0.0.1:{PORT}',
         '--persist-to', os.path.join(TMP, 'state'), '--show-interactive-dev-session=false', *[x for k, v in values.items() for x in ('--var', f'{k}:{v}')]], cwd=site, stdout=log, stderr=subprocess.STDOUT))
     for _ in range(120):
@@ -156,8 +159,8 @@ def main(pw):
     g = person(browser, GUS); g.goto(BASE); library(g); expect(g.locator('#library')).to_contain_text('沒有筆記本')
     book(a, '我的筆記').click(); expect(a.locator('#nb-name')).to_have_text('我的筆記'); synced(a); row(a, '採購').click()
     a.locator('#share-button').click(); dialog = a.locator('#share-dialog'); expect(dialog).to_contain_text('沒有分享給其他人')
-    dialog.locator('input[type=email]').fill(GUS); dialog.locator('.share-invite select').select_option('viewer'); dialog.locator('.share-invite button').click()
-    expect(dialog.locator('.share-person')).to_contain_text(GUS); expect(dialog.locator('.share-qr svg')).to_have_count(1)
+    dialog.locator('input[type=email]').fill(GUS); dialog.locator('.share-invite select').first.select_option('viewer'); dialog.locator('.share-invite button').click()
+    expect(dialog.locator('.share-person')).to_contain_text(GUS); expect(dialog.locator('.share-person')).to_contain_text('到期'); assert allowed() == [GUS], allowed(); expect(dialog.locator('.share-qr svg')).to_have_count(1)
     link = dialog.locator('.share-url').inner_text(); a.screenshot(path=os.path.join(TMP, 'share.png'))
     g.goto(link); expect(g.locator('#nb-name')).to_have_text('我的筆記'); expect(g.locator('#page-title')).to_have_value('採購'); strokes(g, 4)
     assert g.url == BASE + '/', g.url
@@ -171,7 +174,15 @@ def main(pw):
     g.locator('#lib-back').click(); draw(g, 200, 600); strokes(a, 5)
     dialog.locator('.share-person button', has_text='移除').click(); expect(dialog).to_contain_text('沒有分享給其他人'); state(g, '沒有權限')
     draw(a, 700, 600) if not dialog.is_visible() else (close_dialog(a), draw(a, 700, 600)); strokes(a, 6); g.wait_for_timeout(800); strokes(g, 5)
-    assert api(f'notebooks/{shared}/sync', GUS)[0] == 404
+    assert api(f'notebooks/{shared}/sync', GUS)[0] == 404 and allowed() == ['nobody@example.com'], allowed()
+    # 期限到了自動失效：連著的人馬上斷、登入名單拿掉；登入名單更新失敗時看得到
+    assert api(f'notebooks/{shared}/guests', method='PUT', data={'email': GUS, 'role': 'editor', 'days': 6 / 86400})[0] == 200 and allowed() == [GUS]
+    g.goto(link); synced(g); state(g, '沒有權限'); assert api(f'notebooks/{shared}/sync', GUS)[0] == 404
+    until(g, "async()=>true"); end = time.time() + 10
+    while allowed() == [GUS] and time.time() < end: time.sleep(0.2)
+    assert allowed() == ['nobody@example.com'], allowed(); assert api(f'notebooks/{shared}/guests')[1]['guests'] == []
+    urllib.request.urlopen(TEAM + '/break?on=1'); status, data = api(f'notebooks/{shared}/guests', method='PUT', data={'email': GUS, 'role': 'viewer', 'days': 1}); assert data['list'] == {'auto': True, 'ok': False}, data
+    urllib.request.urlopen(TEAM + '/break?on=0'); status, data = api(f'notebooks/{shared}/guests', method='DELETE', data={'email': GUS}); assert data['list']['ok'] and allowed() == ['nobody@example.com']
     ok('guests only see what is shared with them, and changes to a share apply at once')
 
     # 9. 改名、刪除與還原

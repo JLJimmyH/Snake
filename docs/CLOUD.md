@@ -20,7 +20,7 @@
 | 編輯 | 可以 | 看分享時給的權限 | |
 | 新增、刪除、還原、分享 | 可以 | 不行 | |
 
-客人要同時在兩個地方：Access 名單（能不能登入）和筆記本的「分享」（看得到哪幾本）。
+客人在筆記本的「分享」視窗加入就好，可以設期限。Worker 會同時更新 Access 的客人名單（能不能登入）；移除或到期就兩邊一起拿掉，還連著的會馬上斷線。沒有設定下面的「分享自動更新登入名單」時，客人的 email 要自己加進 Access。
 
 ## 第一次設定
 
@@ -44,6 +44,21 @@
 測試站做同樣的事，去掉 `--env production`，網址換成 `snake-dev.g6n4f.com`。
 
 舊版的 `GOOGLE_CLIENT_SECRET`、`SESSION_KEY` 已經不用，可以用 `npx wrangler secret delete` 刪掉。
+
+## 分享自動更新登入名單
+
+自己人和客人用兩份 Access policy。Worker 只改寫客人那份，出錯也不會影響自己人登入。
+
+1. 新增一份 policy「Snake Note 客人（自動）」（Allow，先放 `nobody@example.com`），加進 `note.g6n4f.com` 的應用程式。這份由 Worker 整份改寫，不要手動加人。
+2. 建立 API token，權限只給修改 Access policy。
+3. 設定 secrets：
+
+   ```
+   npx wrangler secret put GUEST_POLICY --env production   # <account id>/<policy id>
+   npx wrangler secret put GUEST_TOKEN --env production    # 第 2 步的 token
+   ```
+
+更新失敗時「分享」視窗會顯示，每 5 分鐘自動重試。
 
 ## 每天備份到 Mac
 

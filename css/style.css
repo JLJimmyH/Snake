@@ -1208,3 +1208,5 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 @media (max-width: 480px) { .share-links { flex-direction: column; align-items: flex-start; } }
 .sync-place[hidden] { display: none; }
 .sync-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.share-invite { flex-wrap: wrap; }
+.share-invite input { flex: 1 1 220px; }

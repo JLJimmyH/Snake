@@ -5,7 +5,7 @@
 //   PATCH  /api/notebooks/:id {name}          改名（可編輯的人）
 //   DELETE /api/notebooks/:id                 丟進垃圾桶（自己人），30 天後清掉
 //   POST   /api/notebooks/:id/restore         從垃圾桶拿回來（自己人）
-//   GET|PUT|DELETE /api/notebooks/:id/guests  分享給誰（自己人）；PUT {email, role}、DELETE {email}
+//   GET|PUT|DELETE /api/notebooks/:id/guests  分享給誰（自己人）；PUT {email, role, days}（days：幾天後失效，null＝不限，沒給＝不變）、DELETE {email}
 //   GET    /api/shares                        所有分享（自己人）
 //   GET    /api/notebooks/:id/ws              即時協作（WebSocket，見 notebook.js）
 //   GET    /api/notebooks/:id/sync?since=     某個序號之後的變更
@@ -13,7 +13,7 @@
 //   GET|PUT /api/notebooks/:id/blobs/:key     圖片
 //   GET    /api/backup、/api/backup/:id、/api/backup/:id/blobs/:key  備份（只給 BACKUP_ID 那組 service token，唯讀）
 // 登入與名單見 access.js；進入點是 main.js（這個檔案不載入 Cloudflare 專用模組，Node 的單元測試可以直接用）。
-import { configured, identify } from './access.js';
+import { configured, identify, members } from './access.js';
 import { validId } from '../js/cloud-model.js';
 
 const SESSION = 30 * 60 * 1000;  // WebSocket 最久多久要重新確認一次身分
@@ -62,7 +62,7 @@ async function route(request, env, url, user) {
   if (!match || !validId(match[2])) return json({ error: 'not found' }, 404);
 
   const [, , id, action, key] = match;
-  const { role, name, deleted } = await library(env, 'access', { id, email: user.email, member: user.member });
+  const { role, name, deleted, expires } = await library(env, 'access', { id, email: user.email, member: user.member });
   // 沒分享給他的，跟不存在的回一樣的答案
   if (!role) return json({ error: 'not found' }, 404);
 
@@ -88,7 +88,7 @@ async function route(request, env, url, user) {
   if (action === 'ws' && method === 'GET') {
     if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
     if (request.headers.get('Origin') !== url.origin) return json({ error: 'forbidden' }, 403);
-    const who = { email: user.email, name: user.name, role, until: Math.min(user.until, Date.now() + SESSION), notebook: name };
+    const who = { email: user.email, name: user.name, role, until: Math.min(user.until, Date.now() + SESSION, expires ?? Infinity), notebook: name };
     return room(env, id, '/ws', { headers: { Upgrade: 'websocket', 'X-Snake-User': encodeURIComponent(JSON.stringify(who)) } });
   }
   if (action === 'sync' && method === 'GET') return room(env, id, '/sync?since=' + (Number(url.searchParams.get('since')) || 0));
@@ -114,7 +114,10 @@ async function guests(request, env, user, id) {
   if (!EMAIL.test(email)) return json({ error: 'bad email' }, 400);
   if (request.method === 'PUT') {
     if (!ROLES.includes(data.role)) return json({ error: 'bad role' }, 400);
-    await library(env, 'share', { id, email, role: data.role });
+    if (members(env).has(email)) return json({ error: '這個人本來就看得到全部' }, 422);
+    const { days } = data;
+    if (days !== undefined && days !== null && !(days > 0 && days <= 366)) return json({ error: 'bad days' }, 400);
+    await library(env, 'share', { id, email, role: data.role, ...(days === undefined ? {} : { expires: days === null ? null : Math.round(Date.now() + days * 86400000) }) });
   } else if (request.method === 'DELETE') await library(env, 'unshare', { id, email });
   else return json({ error: 'method not allowed' }, 405);
   // 已經連著的人馬上照新的權限重新進來（或進不來）

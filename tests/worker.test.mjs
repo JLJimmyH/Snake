@@ -136,8 +136,15 @@ test('changing or ending a share makes that person check in again', async () => 
   assert.equal((await call('/api/notebooks/n1/guests', { method: 'PUT', body: { email: ' Guest@Example.test ', role: 'viewer' } })).status, 200);
   assert.equal((await call('/api/notebooks/n1/guests', { method: 'DELETE', body: { email: 'guest@example.test' } })).status, 200);
   assert.deepEqual(calls.filter(call => ['share', 'unshare'].includes(call[1])).map(call => call[2]), [{ id: 'n1', email: 'guest@example.test', role: 'viewer' }, { id: 'n1', email: 'guest@example.test' }]);
-  assert.equal(rooms(calls).filter(call => call[3] === '/kick').length, 2);
-  for (const body of [{ email: 'nope', role: 'editor' }, { email: 'a@b.co', role: 'owner' }, {}]) assert.equal((await call('/api/notebooks/n1/guests', { method: 'PUT', body })).status, 400);
+  // 期限：天數 → 到期時間；null＝不限
+  const now = Date.now();
+  assert.equal((await call('/api/notebooks/n1/guests', { method: 'PUT', body: { email: 'g@example.test', role: 'editor', days: 7 } })).status, 200);
+  await call('/api/notebooks/n1/guests', { method: 'PUT', body: { email: 'g@example.test', role: 'editor', days: null } });
+  const [seven, never] = calls.filter(call => call[1] === 'share').slice(-2).map(call => call[2].expires);
+  assert.ok(Math.abs(seven - now - 7 * 86400000) < 5000); assert.equal(never, null);
+  assert.equal((await call('/api/notebooks/n1/guests', { method: 'PUT', body: { email: 'partner@example.test', role: 'viewer' } })).status, 422, 'members already see everything');
+  assert.ok(rooms(calls).filter(call => call[3] === '/kick').length >= 2);
+  for (const body of [{ email: 'nope', role: 'editor' }, { email: 'a@b.co', role: 'owner' }, { email: 'a@b.co', role: 'viewer', days: 0 }, { email: 'a@b.co', role: 'viewer', days: 'x' }, {}]) assert.equal((await call('/api/notebooks/n1/guests', { method: 'PUT', body })).status, 400);
 });
 
 test('the backup token reads backups and nothing else', async () => {
