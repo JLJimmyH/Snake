@@ -50,7 +50,8 @@
 自己人和客人用兩份 Access policy。Worker 只改寫客人那份，出錯也不會影響自己人登入。
 
 1. 新增一份 policy「Snake Note 客人（自動）」（Allow，先放 `nobody@example.com`），加進 `note.g6n4f.com` 的應用程式。這份由 Worker 整份改寫，不要手動加人。
-2. 建立 API token，權限只給修改 Access policy。
+2. 建立 account API token，權限「Access: Apps and Policies」Edit。用 `cf auth login` 拿到的授權不能建立 token，要在後台按：
+   https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22access%22%2C%22type%22%3A%22edit%22%7D%5D&name=Snake%20Note
 3. 設定 secrets：
 
    ```
