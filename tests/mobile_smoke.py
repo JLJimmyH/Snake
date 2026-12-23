@@ -28,6 +28,9 @@ with sync_playwright() as pw:
         for b in page.locator('#dock button').all():
             r = b.bounding_box(); assert r['width'] >= 44 and r['height'] >= 38 and r['x'] >= 0 and r['x'] + r['width'] <= 390, (b.get_attribute('aria-label'), r)
     fits()
+    # 浮著的時候是霧面玻璃，打字時貼著鍵盤要是實心
+    glass = lambda: 'blur' in page.evaluate("getComputedStyle(document.querySelector('#dock')).backdropFilter")
+    assert glass(); dock('新增便條'); mode('type'); assert not glass(); dock('完成'); mode('home')
     print('PASS: the dock replaces the desktop toolbar and every button is within reach')
 
     # 2. 新便條直接出現在畫面中央，畫布一點都不動；中央有東西就放旁邊的空位，不會疊在一起；沒打字就離開不留空便條

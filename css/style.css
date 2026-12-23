@@ -1230,11 +1230,13 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 /* ---------- 手機版面（js/mobile-ui.js）---------- */
 #dock, #sheet, #sheet-scrim, .m-more, .m-zoom { display: none; }
 @media (max-width: 767px) {
-  :root { --canvas-auto: #f5f5f7; --dock-bg: color-mix(in srgb, var(--surface) 92%, transparent); --ink-fill: #1c1c1e; --on-ink: #fff; --dock-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 8px 28px -6px rgba(0, 0, 0, .22); --safe-b: env(safe-area-inset-bottom, 0px); }
+  :root { --canvas-auto: #f5f5f7; --dock-bg: color-mix(in srgb, var(--surface) 92%, transparent); --ink-fill: #1c1c1e; --on-ink: #fff; --dock-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 8px 28px -6px rgba(0, 0, 0, .22); --safe-b: env(safe-area-inset-bottom, 0px);
+    --glass: color-mix(in srgb, var(--surface) 70%, transparent); --glass-danger: #b3141c; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 .5px rgba(255, 255, 255, .6), 0 0 0 .5px rgba(0, 0, 0, .14), 0 10px 30px -8px rgba(0, 0, 0, .28); }
   :root[data-palette=one-light] { --canvas-auto: #f0f0f1; }
   :root[data-palette=vscode-dark] { --canvas-auto: #181818; }
   :root[data-palette=atom] { --canvas-auto: #1e2127; }
-  :root[data-theme=dark] { --ink-fill: #f2f2f7; --on-ink: #1c1c1e; --dock-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 28px -6px rgba(0, 0, 0, .6); }
+  :root[data-theme=dark] { --ink-fill: #f2f2f7; --on-ink: #1c1c1e; --dock-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 28px -6px rgba(0, 0, 0, .6);
+    --glass: color-mix(in srgb, var(--surface) 78%, transparent); --glass-danger: #ffb4ab; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 .5px rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .4), 0 10px 30px -8px rgba(0, 0, 0, .6); }
 
   /* 上面只留：選單、標題、同步狀態、更多。底色跟畫布一樣，看起來是同一張紙 */
   #main { background: var(--board); }
@@ -1252,16 +1254,16 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #viewport[data-tool] { background-image: radial-gradient(circle, var(--dot) .9px, transparent 1.2px); }
   #viewport.no-grid { background-image: none; }
 
-  /* 底部工具列：浮在畫布上，按鈕至少 44 */
-  #dock { position: absolute; z-index: 12; max-width: calc(100vw - 12px); left: 50%; bottom: calc(14px + var(--safe-b)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; background: var(--dock-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); box-shadow: var(--dock-shadow); transform: translateX(-50%); touch-action: manipulation; }
+  /* 底部工具列：浮在畫布上的霧面玻璃，按鈕至少 44。再透明的話，後面有便條時按鈕的字會看不清楚 */
+  #dock { position: absolute; z-index: 12; max-width: calc(100vw - 12px); left: 50%; bottom: calc(14px + var(--safe-b)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: saturate(190%) blur(22px); backdrop-filter: saturate(190%) blur(22px); box-shadow: var(--glass-edge); transform: translateX(-50%); touch-action: manipulation; }
   #dock[data-mode=none] { display: none; }
   .dock-btn { flex: 0 1 46px; min-width: 38px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 23px; color: var(--text); transition: transform .12s, background .12s; }
   .dock-btn svg.i { width: 23px; height: 23px; stroke-width: 1.8; }
   .dock-btn:active { transform: scale(.9); background: var(--hover); }
   .dock-btn:disabled { opacity: .28; }
-  .dock-btn[aria-pressed=true] { background: rgba(120, 120, 128, .2); color: var(--text); }
+  .dock-btn[aria-pressed=true] { background: color-mix(in srgb, var(--text) 15%, transparent); color: var(--text); }
   .dock-btn.main { background: var(--ink-fill); color: var(--on-ink); }
-  .dock-btn.danger { color: var(--danger); }
+  .dock-btn.danger svg.i { color: var(--glass-danger); }
   .dock-color { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 2px var(--dock-bg), 0 0 0 3.5px rgba(128, 128, 128, .35); }
   .dock-label { font-size: 10px; line-height: 1; font-weight: 500; }
   #dock:is([data-mode=home], [data-mode=pick]) .dock-btn { height: 50px; align-content: center; gap: 5px; border-radius: 18px; }
@@ -1273,7 +1275,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #dock[data-mode=pick] .dock-btn.main .dock-label { display: none; }
   #dock[data-mode=pick] .dock-btn.main { border-radius: 25px; }
   /* 打字時貼著鍵盤，整條寬 */
-  #dock[data-mode=type] { left: 0; right: 0; bottom: 0; transform: none; justify-content: space-between; padding: 4px 8px; border-radius: 0; box-shadow: 0 -1px 0 var(--border); }
+  #dock[data-mode=type] { left: 0; right: 0; bottom: 0; transform: none; justify-content: space-between; padding: 4px 8px; border-radius: 0; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--border); }
   #dock[data-mode=type] .dock-btn.main { width: 56px; height: 38px; }
   #dock[data-mode=type] .dock-btn { height: 44px; }
 
@@ -1348,6 +1350,8 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   .lib-status { font-size: 13px; }
   .sb-add { margin: 8px 12px calc(12px + var(--safe-b)); min-height: 50px; border-radius: 15px; text-align: center; font-weight: 600; color: var(--text); background: var(--chip); }
 }
+/* 手機設定了「減少透明度」就用實心 */
+@media (max-width: 767px) and (prefers-reduced-transparency: reduce) { #dock { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { #sheet, #menu, dialog, #appearance-panel { animation: none !important; } .dock-btn { transition: none; } }
 
