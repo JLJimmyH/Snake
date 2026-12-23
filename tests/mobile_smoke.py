@@ -1,4 +1,4 @@
-"""The phone layout: dock, sheets, sticky notes that line up by themselves, tidy, press-and-hold to drag, two-finger tap to undo.
+"""The phone layout: dock, sheets, sticky notes and text boxes that find their own place, press-and-hold to drag, two-finger tap to undo.
 Real touch events go through the DevTools protocol, so this one runs in Chromium. Serve the repository root and set NOTE_TEST_ORIGIN."""
 import os, sys
 from playwright.sync_api import sync_playwright, expect
@@ -43,9 +43,11 @@ with sync_playwright() as pw:
         B = [n.bounding_box() for n in page.locator('.text-item').all()]
         bad = [(p, q) for i, p in enumerate(B) for q in B[i + 1:] if p['x'] < q['x'] + q['width'] and q['x'] < p['x'] + p['width'] and p['y'] < q['y'] + q['height'] + least and q['y'] < p['y'] + p['height'] + least]
         assert not bad, bad; assert all(b['x'] >= 0 and b['x'] + b['width'] <= 390 for b in B), B
-    assert len(cards()) == 4; apart(); dock('整理'); still(); apart()
-    got = cards(); xs = sorted({c['x'] for c in got}); assert {c['w'] for c in got} == {168} and len(xs) == 2 and xs[1] - xs[0] == 184 and all(c['x'] % 8 == 0 and c['y'] % 8 == 0 for c in got), got
-    print('PASS: new notes appear in the middle without moving the canvas; tidy makes two even columns')
+    assert len(cards()) == 4; apart(); assert all(c['x'] % 8 == 0 and c['y'] % 8 == 0 and c['w'] == 168 for c in cards()), cards()
+    print('PASS: new notes appear in the middle without moving the canvas')
+    # 接下來的測試用固定的排法
+    page.evaluate("""async()=>{const {db}=await import('./js/db.js');const n=await db.get('notebooks',sessionStorage.getItem('notebook')),d=await db.get('docs',n.lastPage),at=[[0,0],[184,0],[184,72],[0,112]];
+      await db.put('docs',{...d,view:{x:19,y:16,s:1},items:d.items.filter(i=>i.card).map((i,k)=>({...i,x:at[k][0],y:at[k][1]}))})}"""); page.reload(); page.wait_for_selector('.text-item.card'); mode('home'); got = cards()
 
     # 3. 按住不放就能拖；放開對齊格子。輕輕滑是移動畫布，不會動到便條
     x, y = center(3); before = cards()[3]
@@ -85,23 +87,7 @@ with sync_playwright() as pw:
     assert not overlap(), overlap(); assert cards() != placed; dock('復原'); assert cards() == placed
     print('PASS: tap to select, tap again to edit; colour, width and to-do from the dock')
 
-    # 6. 整理：弄亂之後排回兩欄；畫在便條上的筆跡跟著走，別的東西不動也不會被蓋住；一次復原
-    page.evaluate("""async()=>{const {db}=await import('./js/db.js');const n=await db.get('notebooks',sessionStorage.getItem('notebook'));const T=(id,x,y,w,o={})=>({id,type:'text',card:true,x,y,w,size:16,fill:'#fff3b0',text:id,...o});
-      const S=(id,x,y)=>({id,type:'stroke',tool:'pen',color:'#dc2626',width:3,pts:[[x,y],[x+20,y+6]]});
-      await db.put('docs',{pageId:n.lastPage,view:{x:20,y:20,s:1},items:[T('a',3,5,171),T('b',201,31,150),T('c',37,97,90),T('d',190,140,168),T('e',11,215,340),S('on-b',240,45),S('free',10,330),{id:'plain',type:'text',x:200,y:300,size:16,text:'一般文字'}]})}""")
-    page.reload(); page.wait_for_selector('.text-item.card'); mode('home'); before = {i['id']: i for i in items()}
-    dock('整理'); expect(page.locator('#toast')).to_contain_text('整理了 5 張便條'); after = {i['id']: i for i in items()}
-    notes = [after[k] for k in 'abcde']; assert {n['w'] for n in notes} == {168, 352} and after['e']['w'] == 352 and all(n['x'] % 8 == 0 and n['y'] % 8 == 0 for n in notes), notes
-    assert after['a']['y'] == after['b']['y'] and after['b']['x'] - after['a']['x'] == 184, notes
-    assert after['on-b']['pts'][0][0] - before['on-b']['pts'][0][0] == after['b']['x'] - before['b']['x'], 'ink on a note moves with it'
-    assert after['free'] == before['free'] and after['plain'] == before['plain']
-    B = {k: page.locator(f'[data-id="{k}"]').bounding_box() for k in ('a', 'b', 'c', 'd', 'e', 'plain', 'free')}
-    hit = [(p, q) for p in B for q in B if p < q and B[p]['x'] < B[q]['x'] + B[q]['width'] and B[q]['x'] < B[p]['x'] + B[p]['width'] and B[p]['y'] < B[q]['y'] + B[q]['height'] and B[q]['y'] < B[p]['y'] + B[p]['height']]
-    assert not hit, (hit, B)
-    dock('整理'); expect(page.locator('#toast')).to_contain_text('已經很整齊'); dock('復原'); assert {i['id']: i for i in items()} == before
-    print('PASS: tidy lines notes up around everything else, and one undo puts them back')
-
-    # 6b. 沒有底色的文字框：自己找空位、不超出畫面；選到可以改字色、變便條；沒打字不留空的
+    # 6. 沒有底色的文字框：自己找空位、不超出畫面；選到可以改字色、變便條；沒打字不留空的
     page.locator('#sb-toggle').tap(); page.wait_for_timeout(250); page.locator('#add-root').tap(); page.locator('#page-title').press('Enter'); expect(page.locator('.text-item')).to_have_count(0); page.wait_for_timeout(350)
     page.wait_for_timeout(100); start = page.evaluate(world); page.evaluate(watch)
     dock('新增文字'); mode('type'); page.keyboard.type('一行很長很長的文字，長到一定會超過手機的寬度，所以要自己換行才看得到後面'); dock('完成'); mode('home'); note('便條')

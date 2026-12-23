@@ -987,62 +987,6 @@ export class Board {
     this.cb.onContext?.();
   }
 
-  // 整理得動的便條：選了兩張以上就是那些，不然是畫面上看得到的
-  tidyTargets() {
-    const picked = [...this.sel].map(id => this._item(id)).filter(it => it?.card);
-    if (picked.length >= 2) return picked;
-    const v = this.viewBounds();
-    return this.items.filter(it => {
-      if (!it.card) return false;
-      const b = this._box(it);
-      return b.x < v.x1 && b.x + b.w > v.x0 && b.y < v.y1 && b.y + b.h > v.y0;
-    });
-  }
-
-  // 整理：照閱讀順序（由上到下、由左到右）排成整齊的欄，寬度變成標準寬度，間距一致。
-  // 畫在便條上的筆跡、貼在上面的圖片跟著走；其他東西不動，便條會繞開
-  tidyNotes(columns = 2) {
-    if (this.readOnly) return 0;
-    this.commitText();
-    const notes = this.tidyTargets();
-    if (!notes.length) return 0;
-    const before = this._snap(), ids = new Set(notes.map(it => it.id));
-    const boxes = new Map(notes.map(it => [it.id, this._box(it)]));
-    const on = this._attached(notes, boxes), moving = new Set([...ids, ...[...on.values()].flat()]);
-    const obstacles = this.items.filter(it => !moving.has(it.id)).map(it => this._box(it));
-    const x0 = this._fitX(grid(Math.min(...[...boxes.values()].map(b => b.x))), columns * (NOTE.half + NOTE.gap) - NOTE.gap), y0 = grid(Math.min(...[...boxes.values()].map(b => b.y)));
-    // 上緣差不到半張便條高的算同一排
-    const order = [...notes].sort((m, n) => {
-      const a = boxes.get(m.id), b = boxes.get(n.id);
-      return Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y;
-    });
-    const step = NOTE.half + NOTE.gap, bottoms = Array(columns).fill(y0);
-    let changed = 0;
-    for (const note of order) {
-      const own = this._own(note.id), from = boxes.get(note.id), span = Math.min(columns, from.w > (NOTE.half + NOTE.full) / 2 ? 2 : 1);
-      own.w = span * step - NOTE.gap;
-      this._place(own);
-      const h = this.els.get(own.id).offsetHeight;
-      let col = 0;
-      for (let c = 0; c + span <= columns; c++) if (Math.max(...bottoms.slice(c, c + span)) < Math.max(...bottoms.slice(col, col + span)) - 1) col = c;
-      const x = x0 + col * step;
-      let y = Math.max(...bottoms.slice(col, col + span));
-      for (let hit = true; hit;) {
-        hit = obstacles.find(b => b.x < x + own.w && b.x + b.w > x && b.y < y + h && b.y + b.h > y);
-        if (hit) y = grid(hit.y + hit.h + NOTE.gap + UNIT / 2 - 1);
-      }
-      const dx = x - from.x, dy = y - from.y;
-      if (Math.abs(dx) > .05 || Math.abs(dy) > .05 || own.w !== note.w) changed++;
-      own.x = x; own.y = y;
-      this._place(own);
-      for (const id of on.get(own.id)) this._shift(id, dx, dy);
-      bottoms.fill(grid(y + h + NOTE.gap + UNIT / 2 - 1), col, col + span);
-    }
-    if (changed) this._commit(before); else this.items = before;
-    this._updateSelBox();
-    return changed;
-  }
-
   // 選了兩個以上：靠左／水平置中／靠右、靠上／垂直置中／靠下、水平／垂直等距（三個以上）、文字框同寬
   alignSelected(kind) {
     if (this.readOnly) return;

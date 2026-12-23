@@ -1,5 +1,5 @@
 // 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
-//   平常：手寫、文字、＋便條、圖片、整理、復原
+//   平常：手寫、文字、＋便條、圖片、復原
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
 //   打字：待辦、項目、標題、粗體、顏色，貼在鍵盤上面
@@ -16,7 +16,6 @@ const ICONS = {
   lasso: '<path d="M7 22a5 5 0 01-2-4"/><path d="M3.3 14A6.8 6.8 0 012 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 01-5-1"/><circle cx="5" cy="16" r="2"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 00-2.8 0L6 21"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  tidy: '<rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
   edit: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
@@ -183,11 +182,6 @@ export function setupMobile({ board, actions }) {
     ]));
   }
 
-  function tidy() {
-    const count = board.tidyTargets().length, moved = board.tidyNotes(2);
-    actions.toast(!count ? '畫面上沒有便條' : moved ? `整理了 ${count} 張便條` : '已經很整齊');
-  }
-
   // ---------- 底部工具列 ----------
   // 顏色鈕：便條是底色，沒有底色的文字框是字的顏色
   const swatch = format => format?.fill ?? (format?.card ? '#ffffff' : format?.color ?? getComputedStyle(board.vp).color);
@@ -219,7 +213,7 @@ export function setupMobile({ board, actions }) {
         const tool = board.strokeTargets('pen').length ? 'pen' : 'hl';
         return ['pick', [['', '顏色', () => openBrush(tool), { color: actions.brush(tool).color }], ...(one ? [] : [['align', '對齊', openAlign]]), copy, trash, close]];
       }
-      return ['pick', [['tidy', '整理', tidy], ['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: swatch(format) }]] : []), copy, trash, close]];
+      return ['pick', [['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: swatch(format) }]] : []), copy, trash, close]];
     }
     if (drawing) {
       lastBrush = board.tool === 'hl' ? 'hl' : board.tool === 'pen' ? 'pen' : lastBrush;
@@ -234,7 +228,7 @@ export function setupMobile({ board, actions }) {
     return ['home', [
       ['pen', '手寫', () => actions.tool(lastBrush)], ['edit', '新增文字', () => board.addTextBox()],
       ['plus', '新增便條', () => board.addNote({ fill: actions.noteColor() }), { main: true }],
-      ['image', '圖片', actions.image], ['tidy', '整理', tidy], history[1] && !history[0] ? redo : undo,
+      ['image', '圖片', actions.image], history[1] && !history[0] ? redo : undo,
     ]];
   }
 

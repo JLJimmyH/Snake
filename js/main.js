@@ -169,7 +169,7 @@ async function seed() {
   const note = (x, y, fill, text, w = 168) => ({ id: uid(), type: 'text', card: true, x, y, w, size: 16, fill, text });
   const items = [
     note(0, 0, '#fff3b0', '# 歡迎使用\n這是一張便條', 352),
-    note(0, 96, '#d6e8ff', '**待辦**\n- [x] 打開筆記\n- [ ] 新增便條\n- [ ] 按「整理」'),
+    note(0, 96, '#d6e8ff', '**待辦**\n- [x] 打開筆記\n- [ ] 新增便條'),
     note(184, 96, '#ffffff', '點兩下編輯\n按住拖曳\n兩指縮放'),
   ];
   await db.put('docs', { pageId: welcome.id, items, view: { x: 19, y: 16, s: 1 } });
@@ -625,9 +625,8 @@ for (const group of $$('.opts[data-for=pen], .opts[data-for=hl]')) {
 }
 
 $('#btn-image').addEventListener('click', () => $('#file').click());
-// 便條：新增一張、把便條排整齊
+// 便條：新增一張
 $('#btn-note').addEventListener('click', () => { setTool('select'); board.addNote({ fill: board.items.findLast(it => it.card)?.fill }); });
-$('#align-tidy').addEventListener('click', () => { board.tidyNotes(Math.max(2, Math.round(((board._union(board.sel)?.w ?? 0) + 16) / 184))); closeBrushPalettes(); });
 $('#file').addEventListener('change', async e => {
   const files = [...e.target.files];
   e.target.value = '';
