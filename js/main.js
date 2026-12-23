@@ -6,9 +6,10 @@ import { Board, FONTS } from './board.js';
 import { Minimap } from './minimap.js';
 import { cleanName } from './notebook-core.js';
 import { setupNotebooks } from './notebook-ui.js';
-import { setupAi, peekClipboard } from './ai-ui.js';
+import { setupAi, peekClipboard, readClipboard } from './ai-ui.js';
 import { setupExport } from './export.js';
 import { setupSearch } from './search.js';
+import { setupMobile } from './mobile-ui.js';
 import { htmlToMarkdown, htmlToText, fenceCode } from './markdown.js';
 import { BUILD } from './build.js';
 import { CLOUD } from './cloud-api.js';
@@ -42,6 +43,7 @@ let seeded = null;        // 這次載入才建立的教學筆記本（第一次
 let readOnly = false;     // 目前這本只能看（分享給我的唯讀筆記本，或雲端程式沒載入）
 let ai = null;
 let search = null;
+let mobile = null;        // 手機版面（js/mobile-ui.js）
 let contextReady = false; // Board 建構時就會通知，等工具列的元素都準備好再更新
 
 const board = new Board($('#viewport'), {
@@ -52,14 +54,17 @@ const board = new Board($('#viewport'), {
     $('#zoom').textContent = Math.round(v.s * 100) + '%';
     refreshNav();
     search?.view(v);
+    mobile?.view(v);
     if (!silent) scheduleSave();
   },
   onSelect: count => { $('#btn-del').disabled = !count; },
   onTool: t => setTool(t),
-  onContext: () => { if (contextReady) refreshContext(); },
+  onContext: () => { if (contextReady) refreshContext(); mobile?.update(); },
+  onTwoFingerTap: () => { if ($('#btn-undo').disabled) return; board.undo(); toast('復原'); },
   onHistory: (canUndo, canRedo) => {
     $('#btn-undo').disabled = !canUndo;
     $('#btn-redo').disabled = !canRedo;
+    mobile?.history(canUndo, canRedo);
   },
   // 最後一次調整的字級當新文字框的預設，記在這台裝置
   onTextSize: size => { try { localStorage.setItem('textSize', size); } catch { /* ignore */ } },
@@ -161,27 +166,13 @@ async function createPage(parentId, title = '') {
 
 async function seed() {
   const welcome = await createPage(null, '歡迎使用');
-  const lines = [
-    [28, '👋 歡迎！這是 Snake Note'],
-    [18, '↖ 選取（預設）：拖曳移動畫布，點一下選取物件後可拖曳移動'],
-    [18, '➰ 套索：圈起筆跡/文字/圖片，一起移動或刪除'],
-    [18, '✏️ 筆：單指或觸控筆直接書寫'],
-    [18, '🧽 橡皮擦：可切換「局部」或「整條」'],
-    [18, '🤏 雙指：縮放與平移畫面'],
-    [18, 'T 文字：點空白處新增文字，點文字框編輯；選取後拉把手調寬度'],
-    [18, '✍️ Markdown：`# 標題`、`**粗體**`、`*斜體*`、`- 清單`'],
-    [18, '`- [ ] 待辦`、`[連結](https://…)`'],
-    [18, '- [ ] 點方框就能打勾，不用進入編輯'],
-    [18, '🖼 圖片：從相簿或相機上傳，拉右下角圓點縮放'],
-    [18, '📁 左側頁面可以無限層巢狀（像 Notion）'],
+  const note = (x, y, fill, text, w = 168) => ({ id: uid(), type: 'text', card: true, x, y, w, size: 16, fill, text });
+  const items = [
+    note(0, 0, '#fff3b0', '# 歡迎使用\n這是一張便條', 352),
+    note(0, 96, '#d6e8ff', '**待辦**\n- [x] 打開筆記\n- [ ] 新增便條\n- [ ] 按「整理」'),
+    note(184, 96, '#ffffff', '點兩下編輯\n按住拖曳\n兩指縮放'),
   ];
-  let y = 0;
-  const items = lines.map(([size, text]) => {
-    const it = { id: uid(), type: 'text', x: 0, y, size, text };
-    y += size * 1.45 + 14;
-    return it;
-  });
-  await db.put('docs', { pageId: welcome.id, items, view: { x: 32, y: 32, s: 1 } });
+  await db.put('docs', { pageId: welcome.id, items, view: { x: 19, y: 16, s: 1 } });
   const work = await createPage(null, '工作');
   await createPage(work.id, '會議記錄');
   const study = await createPage(null, '學習');
@@ -296,7 +287,7 @@ function renderTree() {
       row.style.paddingLeft = 4 + depth * 16 + 'px';
       row.innerHTML = `
         <button class="caret${n ? '' : ' empty'}${p.open ? ' open' : ''}" data-act="toggle">▶</button>
-        <span class="pg-icon">📄</span>
+        <span class="pg-icon"><svg class="i" viewBox="0 0 24 24"><path d="M7 3h7l5 5v12a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M14 3v5h5"/></svg></span>
         <span class="pg-title"></span>
         <button class="row-btn" data-act="add" title="新增子頁面">＋</button>
         <button class="row-btn" data-act="more" title="更多">⋯</button>`;
@@ -403,12 +394,12 @@ function pageMenu(rect, id) {
   const sibs = kids(p.parentId ?? null);
   const i = sibs.indexOf(p);
   showMenu(rect, [
-    { label: '＋ 新增子頁面', run: () => addPage(id) },
-    { label: '✎ 重新命名', run: () => renamePage(id) },
-    { label: '↑ 上移', disabled: i === 0, run: () => swapOrder(id, sibs[i - 1].id) },
-    { label: '↓ 下移', disabled: i === sibs.length - 1, run: () => swapOrder(id, sibs[i + 1].id) },
-    { label: '⇢ 移動到…', run: () => moveMenu(rect, id) },
-    { label: '🗑 刪除', danger: true, run: () => deletePage(id) },
+    { label: '新增子頁面', run: () => addPage(id) },
+    { label: '重新命名', run: () => renamePage(id) },
+    { label: '上移', disabled: i === 0, run: () => swapOrder(id, sibs[i - 1].id) },
+    { label: '下移', disabled: i === sibs.length - 1, run: () => swapOrder(id, sibs[i + 1].id) },
+    { label: '移動到…', run: () => moveMenu(rect, id) },
+    { label: '刪除', danger: true, run: () => deletePage(id) },
   ]);
 }
 
@@ -423,7 +414,7 @@ function moveMenu(rect, id) {
     for (const p of kids(pid)) {
       if (banned.has(p.id)) continue;
       entries.push({
-        label: ' '.repeat(depth * 4) + '📄 ' + (p.title || '未命名'),
+        label: ' '.repeat(depth * 4) + (p.title || '未命名'),
         disabled: p.id === byId(id).parentId,
         run: () => movePage(id, p.id),
       });
@@ -473,6 +464,7 @@ function setTool(t) {
   board.setTool(t);
   $('#toolbar').dataset.tool = t;
   $$('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+  mobile?.update();
 }
 
 $$('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
@@ -633,6 +625,9 @@ for (const group of $$('.opts[data-for=pen], .opts[data-for=hl]')) {
 }
 
 $('#btn-image').addEventListener('click', () => $('#file').click());
+// 便條：新增一張、把便條排整齊
+$('#btn-note').addEventListener('click', () => { setTool('select'); board.addNote({ fill: board.items.findLast(it => it.card)?.fill }); });
+$('#align-tidy').addEventListener('click', () => { board.tidyNotes(Math.max(2, Math.round(((board._union(board.sel)?.w ?? 0) + 16) / 184))); closeBrushPalettes(); });
 $('#file').addEventListener('change', async e => {
   const files = [...e.target.files];
   e.target.value = '';
@@ -986,6 +981,7 @@ async function switchNotebook(id) {
 function setReadOnly(value) {
   readOnly = value;
   document.body.classList.toggle('nb-readonly', value);
+  mobile?.update();
   $('#page-title').readOnly = value;
 }
 
@@ -1061,6 +1057,15 @@ async function init() {
     openPage: id => { if (byId(id)) return openPage(id); },
   }));
   $('#find-button').addEventListener('click', () => search?.open());
+  const opts = tool => $(`.opts[data-for=${tool}]`);
+  mobile = optional('手機版面', () => setupMobile({ board, actions: {
+    tool: setTool, toast, minimap: () => setMinimap($('#minimap').hidden),
+    brush: tool => tool === 'eraser' ? board.style.eraser : brushValue(opts(tool)), setBrush: (tool, key, value, live) => setBrush(opts(tool), key, value, live),
+    image: () => $('#btn-image').click(), find: () => search?.open(), exportPage: () => $('#export-button').click(), settings: () => $('#btn-appearance').click(),
+    share: () => $('#share-button').hidden ? null : () => $('#share-button').click(),
+    paste: async () => { try { await pasteContent(await readClipboard(), board.pastePosition(), 'format'); } catch { toast('瀏覽器不允許讀取剪貼簿'); } },
+    noteColor: () => board.items.findLast(it => it.card)?.fill,
+  } }));
   setTool('select');
   notebooks = optional('筆記本選單', () => setupNotebooks({
     current: () => notebookId, switchTo: switchNotebook, create: createNotebook, flush, persist, idle, refresh: refreshNotebook, reload: reloadNotebook, showMenu, toast,

@@ -152,7 +152,7 @@ export async function peekClipboard() {
 }
 
 // 剪貼簿 → { files（圖片）, text, html }；不支援 read() 的瀏覽器只拿得到文字
-async function readClipboard() {
+export async function readClipboard() {
   const clip = { files: [], text: '', html: '' };
   if (navigator.clipboard.read) {
     for (const item of await navigator.clipboard.read()) {

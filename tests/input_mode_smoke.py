@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     for key,name in [('q','pen'),('w','hl'),('e','eraser'),('r','text'),('Escape','select')]:
         page.keyboard.press(key);assert tool()==name,(key,tool())
     with page.expect_file_chooser():page.keyboard.press('t')
-    expect(page.locator('#tool-keys dt')).to_have_text(['Esc','Q','W','E','R','T'])
+    expect(page.locator('#tool-keys dt')).to_have_text(['Esc','Q','W','E','R','T','Y'])
     expect(page.locator('.tool[data-tool=pen]')).to_have_attribute('title','筆 (Q)')
     print('PASS: mouse mode tool keys follow the toolbar without the lasso')
 

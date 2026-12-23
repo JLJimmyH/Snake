@@ -28,6 +28,11 @@ export const FONTS = {
 const PAPER = '#ffffff'; // 列印／匯出 PDF 的紙色
 const BORDER = '#1f2937', BORDER_W = 2; // 只選粗細或樣式、還沒有框線時的顏色；沒存粗細時的粗細
 const INDENT = '    ';  // Tab 插入的空白
+// 便條（card: true 的文字框）：兩種標準寬度，兩張半寬加一個間距＝一張全寬，手機一個畫面剛好放得下；位置對齊 UNIT 的格子
+export const NOTE = { half: 168, full: 352, gap: 16, size: 16 };
+export const NOTE_COLORS = ['#fff3b0', '#ffdfc8', '#ffd9e3', '#e7dcff', '#d6e8ff', '#d9f2e1', '#ffffff', '#eceef1'];
+const UNIT = 8, CARD_RADIUS = 14;
+const grid = n => Math.round(n / UNIT) * UNIT;
 // 一整行（不是畫面上折行後的一行）的頭尾；Firefox 的 Selection.modify 不認得 paragraphboundary
 const LINE = /Firefox\//.test(navigator.userAgent) ? 'lineboundary' : 'paragraphboundary';
 
@@ -248,7 +253,8 @@ export class Board {
     this.action = null;
     this.editing = null;
     this.userMoved = false;   // 打字中手動移動過畫布：暫時不要把游標拉回畫面（見 revealCaret）
-    this.snap = true;         // 拖曳、調整寬度時吸附到其他物件的邊與中線
+    this.snap = true;         // 拖曳、調整寬度時吸附到其他物件的邊與中線；便條再對齊格子
+    this.touchEdit = false;   // 手機版：點已經選取的文字框＝編輯；按住物件不放＝拿起來拖
     this.guides = null;
     this.sel = new Set();
     this.selBounds = null;
@@ -583,8 +589,16 @@ export class Board {
     const it = id ? this._item(id) : this.tool === 'text' ? this.style.text : null;
     return it && {
       bold: !!it.bold, italic: !!it.italic, color: it.color ?? null, font: it.font ?? null, size: it.size,
-      box: !!id, border: it.border ?? null, borderW: it.borderW ?? BORDER_W, borderStyle: it.borderStyle ?? '', fill: it.fill ?? null,
+      box: !!id, card: !!it.card, w: it.w ?? null, border: it.border ?? null, borderW: it.borderW ?? BORDER_W, borderStyle: it.borderStyle ?? '', fill: it.fill ?? null,
     };
+  }
+
+  // 一般文字框變成便條
+  toNote(fill) {
+    this._styleText(it => {
+      const w = it.w ?? this.els.get(it.id)?.offsetWidth ?? 0;
+      Object.assign(it, { card: true, fill: it.fill ?? fill, w: w > (NOTE.half + NOTE.full) / 2 ? NOTE.full : NOTE.half, x: grid(it.x), y: grid(it.y) });
+    });
   }
 
   setTextStyle(key, value) {
@@ -605,7 +619,7 @@ export class Board {
   stepTextSize(dir) {
     this._styleText(it => {
       const size = clamp(dir > 0 ? Math.floor(it.size) + 1 : Math.ceil(it.size) - 1, 1, 2000);
-      if (it.w) it.w = r1(it.w * size / it.size);
+      if (it.w && !it.card) it.w = r1(it.w * size / it.size);
       it.size = size;
     });
     this._rememberSize();
@@ -615,7 +629,7 @@ export class Board {
   setTextSize(size) {
     size = clamp(r2(size), 1, 2000);
     this._styleText(it => {
-      if (it.w) it.w = r1(it.w * size / it.size);
+      if (it.w && !it.card) it.w = r1(it.w * size / it.size);
       it.size = size;
     });
     this._rememberSize();
@@ -624,6 +638,7 @@ export class Board {
   // 新文字框用最後一次調整過的字級（A−／A+、字級選單、拉把手縮放）
   _rememberSize() {
     const id = this.textTargets()[0];
+    if (id && this._item(id)?.card) return;
     const size = id ? this._item(id)?.size : this.tool === 'text' ? this.style.text.size : null;
     if (!size || this.readOnly) return;
     this.style.text.size = size;
@@ -726,9 +741,22 @@ export class Board {
   }
 
   // 某一軸上，mb 的左／中／右（或上／中／下）跟對象最近的距離；沒進門檻就是 0
-  _snapAxis(axis, mb, targets) {
+  // gap：跟旁邊的物件隔一個標準間距也算對齊（便條用）
+  _snapAxis(axis, mb, targets, gap = 0) {
     const X = axis === 'x';
     const [p, len, q, qlen] = X ? ['x', 'w', 'y', 'h'] : ['y', 'h', 'x', 'w'];
+    if (gap) {
+      const r = this._snapAxis(axis, mb, targets);
+      let best = null;
+      for (const t of targets) {
+        if (mb[q] >= t[q] + t[qlen] || mb[q] + mb[qlen] <= t[q]) continue;  // 不在同一排
+        for (const [edge, to] of [[mb[p], t[p] + t[len] + gap], [mb[p] + mb[len], t[p] - gap]]) {
+          if (Math.abs(to - edge) <= SNAP_PX / this.view.s && Math.abs(to - edge) < Math.abs(best?.d ?? Infinity)) best = { d: to - edge, pos: to, t };
+        }
+      }
+      if (!best || (r.lines.length && Math.abs(r.d) <= Math.abs(best.d))) return r;
+      return { d: best.d, lines: [{ axis, pos: best.pos, a: Math.min(mb[q], best.t[q]), b: Math.max(mb[q] + mb[qlen], best.t[q] + best.t[qlen]) }] };
+    }
     const mv = [mb[p], mb[p] + mb[len] / 2, mb[p] + mb[len]];
     const lines3 = t => [t[p], t[p] + t[len] / 2, t[p] + t[len]];
     let best = Infinity;
@@ -742,11 +770,15 @@ export class Board {
   }
 
   _snapMove(a, dx, dy, e) {
-    if (!this.snap || e?.altKey || !a.mb || !a.targets.length) { this._drawGuides([]); return [dx, dy]; }
+    const cards = this._onlyCards();
+    if (!this.snap || e?.altKey || !a.mb || (!a.targets.length && !cards)) { this._drawGuides([]); return [dx, dy]; }
     const mb = { ...a.mb, x: a.mb.x + dx, y: a.mb.y + dy };
-    const sx = this._snapAxis('x', mb, a.targets);
-    const sy = this._snapAxis('y', mb, a.targets);
+    const sx = this._snapAxis('x', mb, a.targets, cards ? NOTE.gap : 0);
+    const sy = this._snapAxis('y', mb, a.targets, cards ? NOTE.gap : 0);
     this._drawGuides([...sx.lines, ...sy.lines], a);
+    // 旁邊沒有東西可以對齊時，便條對齊格子
+    if (cards && !sx.lines.length) sx.d = grid(mb.x) - mb.x;
+    if (cards && !sy.lines.length) sy.d = grid(mb.y) - mb.y;
     return [dx + sx.d, dy + sy.d];
   }
 
@@ -759,7 +791,17 @@ export class Board {
       if (d === 'e') item.w = r1(item.w + r.d);
       else { item.x = r1(item.x + r.d); item.w = r1(item.w - r.d); }
     }
+    // 便條的寬度：靠近標準寬度就用標準寬度，不然對齊格子
+    if (item.card && !r.lines.length) {
+      const near = [NOTE.half, NOTE.full].find(w => Math.abs(w - item.w) <= 12) ?? Math.max(NOTE.half / 2, grid(item.w));
+      if (d === 'w') item.x = r1(item.x + item.w - near);
+      item.w = near;
+    }
     this._drawGuides(r.lines, a);
+  }
+
+  _onlyCards() {
+    return this.sel.size > 0 && [...this.sel].every(id => this._item(id)?.card);
   }
 
   _drawGuides(lines, a) {
@@ -787,6 +829,205 @@ export class Board {
 
   _unsnap() {
     this._drawGuides([]);
+  }
+
+  // ---------- 便條 ----------
+  // 畫面上第一個空位：從左上角往下排，兩欄輪流，跟看得到的東西隔一個標準間距。回傳便條左上角的位置
+  _noteSlot(w) {
+    const v = this.viewBounds(), pad = NOTE.gap;
+    const boxes = this.items.map(it => ({ it, b: this._box(it) })).filter(({ b }) => b.x < v.x1 && b.x + b.w > v.x0 && b.y < v.y1 && b.y + b.h > v.y0);
+    // 欄的起點：跟看得到的便條同一排；沒有便條就從畫面左邊開始
+    const cards = boxes.filter(({ it }) => it.card).map(({ b }) => b.x);
+    const left = cards.length ? Math.min(...cards) : this.touchEdit ? grid(v.x0 + Math.max(0, (v.x1 - v.x0 - NOTE.full) / 2)) : grid(v.x0 + pad);
+    const columns = [left];
+    for (let x = left + NOTE.half + NOTE.gap; x + w <= Math.max(v.x1, left + NOTE.full) + 1; x += NOTE.half + NOTE.gap) columns.push(x);
+    let best = null;
+    for (const x of columns) {
+      let y = cards.length ? Math.min(...boxes.filter(({ it }) => it.card).map(({ b }) => b.y)) : grid(v.y0 + pad);
+      for (const { b } of boxes) if (b.x < x + w + 1 && b.x + b.w > x - 1) y = Math.max(y, grid(b.y + b.h + NOTE.gap + UNIT / 2 - 1));
+      if (!best || y < best.y - 1) best = { x, y };
+    }
+    return best;
+  }
+
+  // 新增一張便條並馬上可以打字；沒打字就離開的話不留下空便條（見 _focusOut）
+  addNote({ fill = NOTE_COLORS[0], w = NOTE.half, text = '' } = {}) {
+    if (this.readOnly) return;
+    this.commitText();
+    this._stopAnim();
+    // 手機上這一帶還沒有便條：先讓兩欄剛好置中，太窄的手機縮小一點放得下
+    if (this.touchEdit && Math.abs(this.view.s - 1) < .2 && !this.tidyTargets().length) {
+      const width = this.vp.clientWidth, s = Math.min(1, r2((width - 8) / NOTE.full)), left = grid((NOTE.gap - this.view.x) / this.view.s);
+      this.setView((width - NOTE.full * s) / 2 - left * s, this.view.y, s);
+    }
+    const at = this._noteSlot(w), before = this._snap();
+    const item = { id: uid(), type: 'text', card: true, ...at, w, size: NOTE.size, fill, text };
+    this.items.push(item);
+    this._mount(item);
+    this.setSelection([]);
+    this.editing = { id: item.id, item, before, orig: '', created: true };
+    // 太靠下時先把它帶到畫面上方，鍵盤彈出來才不會蓋住
+    const y = at.y * this.view.s + this.view.y, limit = this.vp.clientHeight * .4;
+    if (y > limit) this.setView(this.view.x, this.view.y - (y - limit), this.view.s);
+    this._focusText(item.id);
+    this.setSelection([item.id]);
+    this.cb.onContext?.();
+    return item.id;
+  }
+
+  // 編輯中：游標所在這一行的開頭加上（或拿掉）- [ ]、-、#
+  togglePrefix(prefix) {
+    const body = document.activeElement, sel = getSelection();
+    if (!this.editing || !body?.classList?.contains('text-body') || !sel.rangeCount) return;
+    sel.collapseToEnd();
+    const { focusNode, focusOffset } = sel;
+    sel.modify('move', 'backward', LINE);
+    const start = [sel.focusNode, sel.focusOffset], range = document.createRange();
+    range.setStart(...start); range.setEnd(focusNode, focusOffset);
+    const before = range.toString().length;
+    sel.modify('extend', 'forward', LINE);
+    const line = sel.toString(), old = /^(- \[[ x]\] |- |#{1,3} )?/.exec(line)[0];
+    const next = old === prefix ? '' : prefix;
+    sel.collapse(...start);
+    for (let i = 0; i < old.length; i++) sel.modify('extend', 'forward', 'character');
+    if (next) document.execCommand('insertText', false, next); else if (old) document.execCommand('delete');
+    for (let i = Math.max(0, before - old.length); i > 0; i--) sel.modify('move', 'forward', 'character');
+  }
+
+  // 複製一份選取的物件，放在旁邊並選取
+  duplicateSelected() {
+    if (this.readOnly || !this.sel.size) return;
+    this.commitText();
+    const u = this._union(this.sel), before = this._snap(), ids = [];
+    // 單張便條放到下一個空位；其他的往右下移一點
+    const at = this.sel.size === 1 && this._onlyCards() ? this._noteSlot(u.w) : { x: u.x + NOTE.gap, y: u.y + NOTE.gap };
+    for (const id of this.sel) {
+      const copy = { ...structuredClone(this._item(id)), id: uid() }, dx = at.x - u.x, dy = at.y - u.y;
+      if (copy.type === 'stroke') copy.pts = copy.pts.map(([x, y]) => [r1(x + dx), r1(y + dy)]);
+      else { copy.x = r1(copy.x + dx); copy.y = r1(copy.y + dy); }
+      this.items.push(copy); this._mount(copy); ids.push(copy.id);
+    }
+    this._commit(before);
+    this.setSelection(ids);
+    this._reveal(ids);
+  }
+
+  _reveal(ids) {
+    const b = this.contentBounds(new Set(ids)), v = this.viewBounds();
+    if (b && (b.y1 > v.y1 || b.y0 < v.y0 || b.x1 > v.x1 || b.x0 < v.x0)) {
+      const s = this.view.s, m = 24;
+      const dx = b.x1 > v.x1 ? (v.x1 - b.x1) * s - m : b.x0 < v.x0 ? (v.x0 - b.x0) * s + m : 0;
+      const dy = b.y1 > v.y1 ? (v.y1 - b.y1) * s - m * 4 : b.y0 < v.y0 ? (v.y0 - b.y0) * s + m : 0;
+      this.animateView(this.view.x + dx, this.view.y + dy, s);
+    }
+  }
+
+  // 貼在這些便條上的東西（中心點落在便條裡的筆跡、圖片、文字）：便條 ID → 物件 ID。便條自動移動時要跟著走
+  _attached(notes, boxes) {
+    const on = new Map(notes.map(it => [it.id, []])), ids = new Set(on.keys());
+    for (const it of this.items) {
+      if (it.card || ids.has(it.id)) continue;
+      const b = this._box(it), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const host = notes.find(n => { const c = boxes.get(n.id); return cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h; });
+      if (host) on.get(host.id).push(it.id);
+    }
+    return on;
+  }
+
+  _shift(id, dx, dy) {
+    const item = this._own(id);
+    if (item.type === 'stroke') { item.pts = item.pts.map(([x, y]) => [r1(x + dx), r1(y + dy)]); this.els.get(id)?.setAttribute('d', pathData(item.pts)); }
+    else { item.x = r1(item.x + dx); item.y = r1(item.y + dy); this._place(item); }
+  }
+
+  // 便條變高或變寬之後，被蓋到的便條往下讓，一張推一張；本來就在它上面的不動
+  _makeRoom(id, old) {
+    const root = this._item(id), notes = this.items.filter(it => it.card), boxes = new Map(notes.map(it => [it.id, this._box(it)]));
+    const on = this._attached(notes.filter(it => it.id !== id), boxes), placed = [boxes.get(id)];
+    for (const note of notes.filter(it => it !== root).sort((a, b) => a.y - b.y)) {
+      const b = boxes.get(note.id);
+      if (b.y < old.y - 1 || (b.y < old.y + old.h - 1 && b.x < old.x + old.w && b.x + b.w > old.x)) continue;
+      const push = Math.max(b.y, ...placed.filter(p => p.x < b.x + b.w && p.x + p.w > b.x && p.y + p.h + NOTE.gap > b.y + 1 && p.y <= b.y + b.h).map(p => grid(p.y + p.h + NOTE.gap + UNIT / 2 - 1)));
+      if (push <= b.y) continue;
+      const dy = push - b.y;
+      for (const one of [note.id, ...on.get(note.id)]) this._shift(one, 0, dy);
+      placed.push({ ...b, y: push });
+    }
+  }
+
+  // 半寬／全寬。變全寬時從這一排的左邊開始，不會超出手機畫面
+  setNoteWidth(w) {
+    const id = [...this.sel][0], it = this._item(id);
+    if (this.readOnly || !it?.card || it.w === w) return;
+    const before = this._snap(), old = this._box(it), own = this._own(id);
+    if (w > it.w) {
+      const row = this.items.filter(other => other.card).map(other => other.x).filter(x => x <= it.x && it.x - x < NOTE.full);
+      own.x = Math.min(it.x, ...row);
+    }
+    own.w = w;
+    this._place(own);
+    const now = this._box(own);
+    // 同一排旁邊那張也要讓開：把它當成在下面
+    this._makeRoom(id, { ...old, h: Math.min(old.h, 1), x: now.x, w: 0 });
+    this._commit(before);
+    this._updateSelBox();
+    this.cb.onContext?.();
+  }
+
+  // 整理得動的便條：選了兩張以上就是那些，不然是畫面上看得到的
+  tidyTargets() {
+    const picked = [...this.sel].map(id => this._item(id)).filter(it => it?.card);
+    if (picked.length >= 2) return picked;
+    const v = this.viewBounds();
+    return this.items.filter(it => {
+      if (!it.card) return false;
+      const b = this._box(it);
+      return b.x < v.x1 && b.x + b.w > v.x0 && b.y < v.y1 && b.y + b.h > v.y0;
+    });
+  }
+
+  // 整理：照閱讀順序（由上到下、由左到右）排成整齊的欄，寬度變成標準寬度，間距一致。
+  // 畫在便條上的筆跡、貼在上面的圖片跟著走；其他東西不動，便條會繞開
+  tidyNotes(columns = 2) {
+    if (this.readOnly) return 0;
+    this.commitText();
+    const notes = this.tidyTargets();
+    if (!notes.length) return 0;
+    const before = this._snap(), ids = new Set(notes.map(it => it.id));
+    const boxes = new Map(notes.map(it => [it.id, this._box(it)]));
+    const on = this._attached(notes, boxes), moving = new Set([...ids, ...[...on.values()].flat()]);
+    const obstacles = this.items.filter(it => !moving.has(it.id)).map(it => this._box(it));
+    const x0 = grid(Math.min(...[...boxes.values()].map(b => b.x))), y0 = grid(Math.min(...[...boxes.values()].map(b => b.y)));
+    // 上緣差不到半張便條高的算同一排
+    const order = [...notes].sort((m, n) => {
+      const a = boxes.get(m.id), b = boxes.get(n.id);
+      return Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y;
+    });
+    const step = NOTE.half + NOTE.gap, bottoms = Array(columns).fill(y0);
+    let changed = 0;
+    for (const note of order) {
+      const own = this._own(note.id), from = boxes.get(note.id), span = Math.min(columns, from.w > (NOTE.half + NOTE.full) / 2 ? 2 : 1);
+      own.w = span * step - NOTE.gap;
+      this._place(own);
+      const h = this.els.get(own.id).offsetHeight;
+      let col = 0;
+      for (let c = 0; c + span <= columns; c++) if (Math.max(...bottoms.slice(c, c + span)) < Math.max(...bottoms.slice(col, col + span)) - 1) col = c;
+      const x = x0 + col * step;
+      let y = Math.max(...bottoms.slice(col, col + span));
+      for (let hit = true; hit;) {
+        hit = obstacles.find(b => b.x < x + own.w && b.x + b.w > x && b.y < y + h && b.y + b.h > y);
+        if (hit) y = grid(hit.y + hit.h + NOTE.gap + UNIT / 2 - 1);
+      }
+      const dx = x - from.x, dy = y - from.y;
+      if (Math.abs(dx) > .05 || Math.abs(dy) > .05 || own.w !== note.w) changed++;
+      own.x = x; own.y = y;
+      this._place(own);
+      for (const id of on.get(own.id)) this._shift(id, dx, dy);
+      bottoms.fill(grid(y + h + NOTE.gap + UNIT / 2 - 1), col, col + span);
+    }
+    if (changed) this._commit(before); else this.items = before;
+    this._updateSelBox();
+    return changed;
   }
 
   // 選了兩個以上：靠左／水平置中／靠右、靠上／垂直置中／靠下、水平／垂直等距（三個以上）、文字框同寬
@@ -1125,7 +1366,7 @@ export class Board {
         if (it.fill) {
           ctx.fillStyle = it.fill;
           ctx.beginPath();
-          ctx.roundRect(it.x, it.y, w, ht, 4);
+          ctx.roundRect(it.x, it.y, w, ht, it.card ? CARD_RADIUS : 4);
           ctx.fill();
         }
         if (it.border) {
@@ -1448,6 +1689,21 @@ export class Board {
 
     this._startPan(e, w);
     if (keepEdit) this.action.defer = true;
+    else if (this.touchEdit && isTouch && t === 'select') this._hold(this.action, base, w);
+  }
+
+  // 按住物件不放：選取它並直接拖著走，不用先點一下
+  _hold(pan, base, w) {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => {
+      if (this.action !== pan || pan.moved) return;
+      const hit = this._hitsAt(w)[0];
+      if (!hit) return;
+      this.setSelection([hit.id]);
+      this._startMove(base, w);
+      this.action.picked = true;
+      navigator.vibrate?.(12);
+    }, 260);
   }
 
   _startPan(e, w) {
@@ -1515,7 +1771,14 @@ export class Board {
     const a = this.action;
     if (!a) return;
     if (a.kind === 'gesture') {
-      if (this._touches().length < 2) this.action = this.pointers.size ? { kind: 'idle' } : null;
+      if (this._touches().length < 2) {
+        // 兩指點一下（沒有移動、很快放開）
+        if (this.touchEdit && performance.now() - a.t0 < 260 && Math.abs(this.view.s / a.v0.s - 1) < .02 && Math.hypot(this.view.x - a.v0.x, this.view.y - a.v0.y) < 10) {
+          this.setView(a.v0.x, a.v0.y, a.v0.s);
+          this.cb.onTwoFingerTap?.();
+        }
+        this.action = this.pointers.size ? { kind: 'idle' } : null;
+      }
       return;
     }
     if (a.kind === 'idle') {
@@ -1545,7 +1808,11 @@ export class Board {
       case 'move':
         if (a.moved) this._finishMove(a);
         else if (a.link) this._openLink(a.link);
-        else if (!a.picked) this._tapSelect(a.start);
+        else if (!a.picked) {
+          const only = this.sel.size === 1 && this._item([...this.sel][0]);
+          if (this.touchEdit && a.ptype === 'touch' && only?.type === 'text') this._focusText(only.id);
+          else this._tapSelect(a.start);
+        }
         break;
       case 'transform':
         this._dragHandle(null);
@@ -1581,7 +1848,7 @@ export class Board {
 
   _startGesture([a, b]) {
     if (this.editing) this.userMoved = true;
-    this.action = { kind: 'gesture', a, b, d0: Math.max(dist(a, b), 1), m0: mid(a, b), v0: { ...this.view } };
+    this.action = { kind: 'gesture', a, b, d0: Math.max(dist(a, b), 1), m0: mid(a, b), v0: { ...this.view }, t0: performance.now() };
   }
 
   _gesture() {
@@ -1771,10 +2038,10 @@ export class Board {
     // 文字框不能旋轉，選取裡有文字就不給旋轉把手
     const text = [...this.sel].some(id => this._item(id)?.type === 'text');
     // 編輯文字時只留左右兩個寬度把手，免得打字時誤拉到縮放
-    const typing = !!this.editing;
+    const typing = !!this.editing, cards = this._onlyCards();
     for (const handle of this.selBox.children) {
       const d = handle.dataset.transform;
-      handle.hidden = this.readOnly || (text && d === 'rotate') || (typing && d !== 'e' && d !== 'w');
+      handle.hidden = this.readOnly || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w');
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of this.sel) {
@@ -1796,6 +2063,7 @@ export class Board {
     // 框在螢幕上太窄／太矮時，那個方向的邊中把手會跟角落擠在一起，CSS 把它藏掉
     this.selBox.toggleAttribute('data-narrow', (x1 - x0 + 2 * px) * this.view.s < 100);
     this.selBox.toggleAttribute('data-short', (y1 - y0 + 2 * py) * this.view.s < 100);
+    this.selBox.toggleAttribute('data-cards', cards);
     this._placeSelBox(0, 0);
     this.selBox.hidden = !!this.cropping;
   }
@@ -1845,7 +2113,7 @@ export class Board {
   _dblEdit(e) {
     if (this.readOnly || this.action || !(this.tool === 'select' || this.tool === 'lasso')) return;
     if (this.downType === 'pen') return; // 筆尖在選取工具下是寫字，連點兩下不是要編輯文字
-    if (document.activeElement?.closest?.('.text-item')) return;
+    if (document.activeElement?.closest?.('.text-item') || e.target.closest?.('.md-check')) return;
     this.rect = this.vp.getBoundingClientRect();
     const hits = this._hitsAt(this.toWorld(e.clientX, e.clientY));
     const hit = hits.find(it => it.type === 'text') ?? (hits[0]?.type === 'image' ? hits[0] : null);
@@ -2173,7 +2441,7 @@ export class Board {
     if (this.editing?.id === id) return;
     const before = this._snap();
     const item = this._own(id);
-    this.editing = { id, item, before, orig: item.text, created: false };
+    this.editing = { id, item, before, orig: item.text, created: false, box: this._box(item) };
     this.cb.onContext?.();
     // 換成原始 markdown 編輯，游標放回點到的字；瀏覽器之後可能再依新版面放一次，所以下一輪再放一次
     const body = e.target;
@@ -2219,6 +2487,7 @@ export class Board {
       else this._commit(ed.before);
     } else {
       this._renderText(ed.id);
+      if (ed.item.card && text !== ed.orig) this._makeRoom(ed.id, ed.box ?? { ...this._box(ed.item), h: 1 });
       if (ed.created || ed.styled || text !== ed.orig) this._commit(ed.before);
       // 焦點移到文字格式的選項（例如自訂顏色）：選取這個文字框，格式才套得到它
       const keep = e.relatedTarget?.closest?.('[data-keep-text]');
@@ -2287,6 +2556,7 @@ export class Board {
       });
     } else {
       el.classList.toggle('fixed-w', !!item.w);
+      el.classList.toggle('card', !!item.card);
       el.classList.toggle('boxed', !!(item.border || item.fill));
       el.style.setProperty('--bw', item.border ? (item.borderW ?? BORDER_W) + 'px' : '');
       Object.assign(el.style, {

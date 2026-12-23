@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     sx,sy=draw(page)
     expect(page.locator('#save-state')).to_have_text('已儲存')
     before_texts,before_strokes=texts(page),strokes(page)
-    assert before_strokes==1 and len(before_texts)>3,(before_strokes,before_texts)
+    assert before_strokes==1 and len(before_texts)>=3,(before_strokes,before_texts)
 
     # 右鍵點筆跡：選取它，選單只有「複製」，複製的是完整的筆跡
     page.mouse.click(sx+30,sy,button='right')

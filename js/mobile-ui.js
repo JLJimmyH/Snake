@@ -1,0 +1,272 @@
+// 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
+//   平常：筆、圖片、＋便條、整理、復原
+//   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
+//   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
+//   打字：待辦、項目、標題、粗體、顏色，貼在鍵盤上面
+// 電腦版的 #toolbar 在手機上藏起來；這裡只負責畫面，動作都交給 board 與 main.js（actions）。
+import { NOTE, NOTE_COLORS } from './board.js';
+
+const PHONE = matchMedia('(max-width: 767px)');
+const $ = selector => document.querySelector(selector);
+const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+const ICONS = {
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
+  hl: '<path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 01-2.8 0l-5.2-5.2a2 2 0 010-2.8L14 4"/>',
+  eraser: '<path d="M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21"/><path d="M22 21H7"/><path d="M5 11l9 9"/>',
+  lasso: '<path d="M7 22a5 5 0 01-2-4"/><path d="M3.3 14A6.8 6.8 0 012 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 01-5-1"/><circle cx="5" cy="16" r="2"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 00-2.8 0L6 21"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  tidy: '<rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
+  edit: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
+  half: '<rect x="3" y="4" width="8" height="16" rx="2"/><path d="M15 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4" stroke-dasharray="2.5 3"/>',
+  full: '<rect x="3" y="4" width="18" height="16" rx="2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+  trash: '<path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>',
+  done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.2l2.8 2.8L16 9.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8"/><circle cx="4.5" cy="12" r=".8"/><circle cx="4.5" cy="18" r=".8"/>',
+  heading: '<path d="M6 4v16M18 4v16M6 12h12"/>',
+  text: '<path d="M2.5 18L7 6l4.5 12M4 14h6"/><circle cx="17.5" cy="14.5" r="3.5"/><path d="M21 11v7"/>',
+  bold: '<path d="M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z"/>',
+  rotate: '<path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  crop: '<path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>',
+  align: '<path d="M4 3v18"/><rect x="8" y="6" width="12" height="4" rx="1"/><rect x="8" y="14" width="7" height="4" rx="1"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  share: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+  export: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/>',
+  paste: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a3 3 0 016 0"/>',
+  fit: '<path d="M4 9V5a1 1 0 011-1h4M15 4h4a1 1 0 011 1v4M20 15v4a1 1 0 01-1 1h-4M9 20H5a1 1 0 01-1-1v-4"/>',
+  map: '<path d="M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4z"/><path d="M9 4v13M15 6.5v13"/>',
+  snap: '<path d="M4 4v7a8 8 0 0016 0V4h-5v7a3 3 0 01-6 0V4z"/><path d="M4 8h5M15 8h5"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+};
+const LABELED = ['home', 'pick'];  // 這兩排的圖示下面有小字
+const SHORT = { 新增便條: '便條' };
+const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+// actions：{ tool(name), brush(tool), setBrush(tool, key, value, live), image(), paste(), minimap(), find(), exportPage(), share()（沒有就不顯示）, settings(), toast(msg) }
+export function setupMobile({ board, actions }) {
+  const dock = el('div'), sheet = el('div'), zoom = el('button', 'm-zoom');
+  dock.id = 'dock'; sheet.id = 'sheet';
+  dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', '工具');
+  zoom.hidden = true; zoom.setAttribute('aria-label', '回到 100%');
+  zoom.addEventListener('click', () => board.zoomTo(1));
+  const scrim = el('div'); scrim.id = 'sheet-scrim'; scrim.hidden = true; sheet.hidden = true;
+  $('#main').append(zoom, dock);
+  document.body.append(scrim, sheet);
+  const more = el('button', 'icon-btn m-more');
+  more.innerHTML = icon('more'); more.setAttribute('aria-label', '更多');
+  more.addEventListener('click', openMore);
+  $('#topbar').append(more);
+
+  let history = [false, false], drawn = '', lastBrush = 'pen';
+
+  // ---------- 底部面板 ----------
+  function openSheet(title, ...nodes) {
+    const head = el('div', 'sheet-head'), handle = el('div', 'sheet-handle');
+    head.append(el('h2', '', title));
+    sheet.replaceChildren(handle, head, ...nodes);
+    sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', title);
+    sheet.style.transform = '';
+    sheet.hidden = scrim.hidden = false;
+  }
+  function closeSheet() { sheet.hidden = scrim.hidden = true; sheet.replaceChildren(); }
+  scrim.addEventListener('click', closeSheet);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !sheet.hidden) closeSheet(); });
+  // 往下拉關掉
+  let drag = null;
+  sheet.addEventListener('pointerdown', event => { if (event.target.closest('.sheet-head, .sheet-handle')) { drag = event.clientY; sheet.setPointerCapture(event.pointerId); } });
+  sheet.addEventListener('pointermove', event => { if (drag !== null) sheet.style.transform = `translateY(${Math.max(0, event.clientY - drag)}px)`; });
+  const drop = event => { if (drag === null) return; const far = event.clientY - drag > 60; drag = null; if (far) closeSheet(); else sheet.style.transform = ''; };
+  sheet.addEventListener('pointerup', drop); sheet.addEventListener('pointercancel', drop);
+  // 打字中按面板上的東西，鍵盤不要收起來
+  for (const node of [dock, sheet]) node.addEventListener('pointerdown', event => { if (board.editing && event.target.closest('button')) event.preventDefault(); });
+
+  function rows(items) {
+    const box = el('div', 'sheet-rows');
+    for (const { name, label, run, on, hint, danger } of items) {
+      const button = el('button', 'sheet-row' + (danger ? ' danger' : ''));
+      button.innerHTML = icon(name);
+      button.append(el('span', '', label));
+      if (on !== undefined) { button.setAttribute('role', 'switch'); button.setAttribute('aria-checked', String(on)); button.append(el('i', 'switch')); } else if (hint) button.append(el('small', '', hint));
+      button.addEventListener('click', () => { closeSheet(); run(); });
+      box.append(button);
+    }
+    return box;
+  }
+  const heading = text => el('div', 'sheet-label', text);
+  function swatches(colors, current, pick, custom) {
+    const box = el('div', 'sheet-swatches');
+    for (const color of colors) {
+      const button = el('button', 'm-swatch' + (color === null ? ' none' : ''));
+      button.style.setProperty('--c', color ?? 'transparent');
+      button.setAttribute('aria-label', color ?? '沒有'); button.setAttribute('aria-pressed', String(color === current));
+      button.addEventListener('click', () => { pick(color); for (const other of box.children) other.setAttribute('aria-pressed', String(other === button)); });
+      box.append(button);
+    }
+    if (custom) {
+      const label = el('label', 'm-swatch custom'), input = el('input');
+      input.type = 'color'; input.value = /^#[0-9a-f]{6}$/i.test(current ?? '') ? current : '#1f2937'; input.setAttribute('aria-label', '自訂顏色');
+      input.addEventListener('change', () => pick(input.value));
+      label.append(input); box.append(label);
+    }
+    return box;
+  }
+  function segments(options, current, pick) {
+    const box = el('div', 'segments');
+    for (const [value, label] of options) {
+      const button = el('button', '', label);
+      button.setAttribute('aria-pressed', String(value === current));
+      button.addEventListener('click', () => { pick(value); for (const other of box.children) other.setAttribute('aria-pressed', String(other === button)); });
+      box.append(button);
+    }
+    return box;
+  }
+
+  const INK = ['#1f2937', '#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#2563eb', '#9333ea'];
+  const MARKER = ['#fde047', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74', '#c4b5fd'];
+
+  function openBrush(tool) {
+    const style = actions.brush(tool);
+    if (tool === 'eraser') {
+      openSheet('橡皮擦', segments([['partial', '擦局部'], ['stroke', '擦整條']], board.style.eraser.mode, value => { board.style.eraser.mode = value; }),
+        heading('大小'), segments([[6, '小'], [12, '中'], [24, '大']], board.style.eraser.width, value => { board.style.eraser.width = value; }));
+      return;
+    }
+    const slider = el('input', 'm-range'), dot = el('i', 'm-dot');
+    const [min, max] = tool === 'hl' ? [6, 60] : [1, 24];
+    Object.assign(slider, { type: 'range', min, max, step: 1, value: style.width });
+    slider.setAttribute('aria-label', '粗細');
+    const show = () => { dot.style.setProperty('--d', Math.min(44, slider.value * board.view.s) + 'px'); dot.style.background = actions.brush(tool).color; };
+    slider.addEventListener('input', () => { actions.setBrush(tool, 'width', Number(slider.value), true); show(); });
+    slider.addEventListener('change', () => actions.setBrush(tool, 'width', Number(slider.value)));
+    const line = el('div', 'm-width'); line.append(slider, dot);
+    openSheet(tool === 'hl' ? '螢光筆' : '筆', swatches(tool === 'hl' ? MARKER : INK, style.color, color => { actions.setBrush(tool, 'color', color); show(); update(); }, true), heading('粗細'), line);
+    show();
+  }
+
+  function openNoteColor() {
+    const format = board.textFormat();
+    openSheet('顏色', heading('底色'), swatches(format?.card ? NOTE_COLORS : [null, ...NOTE_COLORS], format?.fill ?? null, color => { board.setTextBox('fill', color); update(); }),
+      heading('文字'), swatches([null, ...INK], format?.color ?? null, color => { board.setTextStyle('color', color); }));
+  }
+  function openTextStyle() {
+    const format = board.textFormat();
+    if (!format) return;
+    openSheet('文字', heading('大小'), segments([[14, '小'], [16, '標準'], [20, '大'], [28, '特大']], format.size, size => board.setTextSize(size)),
+      heading('字體'), segments([['', '黑體'], ['serif', '明體'], ['kai', '楷體'], ['mono', '等寬']], format.font ?? '', font => board.setTextStyle('font', font)),
+      heading('樣式'), segments([[false, '一般'], [true, '粗體']], format.bold, bold => board.setTextStyle('bold', bold)));
+  }
+  function openAlign() {
+    const run = kind => () => board.alignSelected(kind);
+    openSheet('對齊', rows([
+      { name: 'align', label: '靠左', run: run('left') }, { name: 'align', label: '水平置中', run: run('hcenter') }, { name: 'align', label: '靠上', run: run('top') },
+      ...(board.sel.size >= 3 ? [{ name: 'align', label: '垂直等距', run: run('vdist') }, { name: 'align', label: '水平等距', run: run('hdist') }] : []),
+    ]));
+  }
+  function openMore() {
+    board.commitText();
+    openSheet($('#page-title').value || '未命名', rows([
+      { name: 'search', label: '搜尋', run: actions.find },
+      ...(actions.share() ? [{ name: 'share', label: '分享', run: actions.share() }] : []),
+      { name: 'export', label: '匯出', run: actions.exportPage },
+      ...(board.readOnly ? [] : [{ name: 'paste', label: '貼上', run: actions.paste }]),
+    ]), rows([
+      { name: 'fit', label: '顯示全部', run: () => board.fitContent() },
+      { name: 'map', label: '小地圖', on: !$('#minimap').hidden, run: actions.minimap },
+      { name: 'snap', label: '對齊吸附', on: board.snap, run: () => $('#btn-snap').click() },
+      { name: 'settings', label: '設定', run: actions.settings },
+    ]));
+  }
+
+  function tidy() {
+    const count = board.tidyTargets().length, moved = board.tidyNotes(2);
+    actions.toast(!count ? '畫面上沒有便條' : moved ? `整理了 ${count} 張便條` : '已經很整齊');
+  }
+
+  // ---------- 底部工具列 ----------
+  // [圖示, 名稱, 動作, { on, disabled, color, main }]
+  function layout() {
+    if (board.readOnly) return ['none', []];
+    const undo = ['undo', '復原', () => board.undo(), { disabled: !history[0] }], redo = ['redo', '重做', () => board.redo(), { disabled: !history[1] }];
+    if (board.editing) {
+      const format = board.textFormat();
+      return ['type', [
+        ['check', '待辦', () => board.togglePrefix('- [ ] ')], ['list', '項目', () => board.togglePrefix('- ')], ['heading', '標題', () => board.togglePrefix('# ')],
+        ['bold', '粗體', () => board.toggleMark('bold')], ['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }],
+        ['done', '完成', () => { board.commitText(); board.setSelection([]); }, { main: true }],
+      ]];
+    }
+    const drawing = ['pen', 'hl', 'eraser', 'lasso'].includes(board.tool);
+    if (board.sel.size && (board.tool === 'select' || board.tool === 'lasso')) {
+      const types = board.selectedTypes(), one = board.sel.size === 1, only = one && board._item([...board.sel][0]), format = board.textFormat();
+      const copy = ['copy', '複製', () => board.duplicateSelected()], trash = ['trash', '刪除', () => board.deleteSelected(), { danger: true }];
+      const close = ['done', '完成', () => { board.setSelection([]); if (board.tool === 'lasso') actions.tool('select'); }, { main: true }];
+      if (one && only?.type === 'text') return ['pick', [
+        ['edit', '編輯', () => board._focusText(only.id)], ['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }],
+        ...(only.card ? [[only.w > (NOTE.half + NOTE.full) / 2 ? 'half' : 'full', only.w > (NOTE.half + NOTE.full) / 2 ? '半寬' : '全寬', () => { board.setNoteWidth(only.w > (NOTE.half + NOTE.full) / 2 ? NOTE.half : NOTE.full); update(); }]]
+          : [['full', '變便條', () => { board.toNote(NOTE_COLORS[0]); update(); }]]),
+        ['text', '文字', openTextStyle], copy, trash, close,
+      ]];
+      if (types.size === 1 && types.has('image')) return ['pick', [['rotate', '旋轉', () => board.rotateImages(90)], ...(one ? [['crop', '裁切', () => board.cropping ? board.endCrop() : board.startCrop(), { on: !!board.cropping }]] : []), copy, trash, close]];
+      if (types.size === 1 && types.has('stroke')) {
+        const tool = board.strokeTargets('pen').length ? 'pen' : 'hl';
+        return ['pick', [['', '顏色', () => openBrush(tool), { color: actions.brush(tool).color }], ...(one ? [] : [['align', '對齊', openAlign]]), copy, trash, close]];
+      }
+      return ['pick', [['tidy', '整理', tidy], ['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }]] : []), copy, trash, close]];
+    }
+    if (drawing) {
+      lastBrush = board.tool === 'hl' ? 'hl' : board.tool === 'pen' ? 'pen' : lastBrush;
+      const tool = name => ({ on: board.tool === name });
+      const options = board.tool === 'eraser' ? ['settings', '大小', () => openBrush('eraser')] : ['', '顏色與粗細', () => openBrush(lastBrush), { color: actions.brush(lastBrush).color, disabled: board.tool === 'lasso' }];
+      return ['draw', [
+        ['pen', '筆', () => board.tool === 'pen' ? openBrush('pen') : actions.tool('pen'), tool('pen')], ['hl', '螢光筆', () => board.tool === 'hl' ? openBrush('hl') : actions.tool('hl'), tool('hl')],
+        ['eraser', '橡皮擦', () => board.tool === 'eraser' ? openBrush('eraser') : actions.tool('eraser'), tool('eraser')], ['lasso', '套索', () => actions.tool('lasso'), tool('lasso')],
+        options, undo, ['done', '完成', () => actions.tool('select'), { main: true }],
+      ]];
+    }
+    return ['home', [
+      ['pen', '手寫', () => actions.tool(lastBrush)], ['image', '圖片', actions.image],
+      ['plus', '新增便條', () => board.addNote({ fill: actions.noteColor() }), { main: true }],
+      ['tidy', '整理', tidy], history[1] && !history[0] ? redo : undo,
+    ]];
+  }
+
+  function update() {
+    if (!PHONE.matches) return;
+    const [mode, items] = layout();
+    // 內容一樣就不重畫，正要按下的按鈕才不會被換掉
+    const key = mode + JSON.stringify(items.map(([name, label, , options]) => [name, label, options]));
+    if (key === drawn) return;
+    drawn = key;
+    dock.dataset.mode = mode;
+    document.body.dataset.dock = mode;
+    dock.replaceChildren(...items.map(([name, label, run, { on, disabled, color, main, danger } = {}]) => {
+      const button = el('button', 'dock-btn' + (main ? ' main' : '') + (danger ? ' danger' : ''));
+      button.innerHTML = name ? icon(name) : '<i class="dock-color"></i>';
+      if (color) button.firstElementChild.style.background = color;
+      if (LABELED.includes(mode)) button.append(el('span', 'dock-label', SHORT[label] ?? label));
+      button.setAttribute('aria-label', label); button.title = label;
+      if (on !== undefined) button.setAttribute('aria-pressed', String(on));
+      button.disabled = !!disabled;
+      button.addEventListener('click', run);
+      return button;
+    }));
+  }
+
+  function view({ s }) {
+    zoom.textContent = Math.round(s * 100) + '%';
+    zoom.hidden = Math.abs(s - 1) < .01;
+  }
+  function phone() {
+    board.touchEdit = PHONE.matches;
+    if (!PHONE.matches) { closeSheet(); delete document.body.dataset.dock; }
+    drawn = ''; update();
+  }
+  PHONE.addEventListener('change', phone);
+  phone();
+  return { update, view, history: (...value) => { history = value; update(); }, get phone() { return PHONE.matches; } };
+}
