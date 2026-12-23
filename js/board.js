@@ -254,6 +254,7 @@ export class Board {
     this.editing = null;
     this.userMoved = false;   // 打字中手動移動過畫布：暫時不要把游標拉回畫面（見 revealCaret）
     this.snap = true;         // 拖曳、調整寬度時吸附到其他物件的邊與中線；便條再對齊格子
+    this.keyboardH = 0;       // 手機鍵盤的高度（js/mobile-ui.js 量到的，或估計值）
     this.touchEdit = false;   // 手機版：點已經選取的文字框＝編輯；按住物件不放＝拿起來拖
     this.guides = null;
     this.sel = new Set();
@@ -742,11 +743,12 @@ export class Board {
 
   // 某一軸上，mb 的左／中／右（或上／中／下）跟對象最近的距離；沒進門檻就是 0
   // gap：跟旁邊的物件隔一個標準間距也算對齊（便條用）
-  _snapAxis(axis, mb, targets, gap = 0) {
+  // same：只對齊同一邊（上對上、中對中、下對下），便條用；不會把上緣貼到別人的下緣
+  _snapAxis(axis, mb, targets, gap = 0, same = false) {
     const X = axis === 'x';
     const [p, len, q, qlen] = X ? ['x', 'w', 'y', 'h'] : ['y', 'h', 'x', 'w'];
     if (gap) {
-      const r = this._snapAxis(axis, mb, targets);
+      const r = this._snapAxis(axis, mb, targets, 0, true);
       let best = null;
       for (const t of targets) {
         if (mb[q] >= t[q] + t[qlen] || mb[q] + mb[qlen] <= t[q]) continue;  // 不在同一排
@@ -760,17 +762,19 @@ export class Board {
     const mv = [mb[p], mb[p] + mb[len] / 2, mb[p] + mb[len]];
     const lines3 = t => [t[p], t[p] + t[len] / 2, t[p] + t[len]];
     let best = Infinity;
-    for (const t of targets) for (const tv of lines3(t)) for (const m of mv) if (Math.abs(tv - m) < Math.abs(best)) best = tv - m;
+    const pairs = t => lines3(t).flatMap((tv, i) => mv.filter((_, j) => !same || i === j).map(m => [tv, m]));
+    for (const t of targets) for (const [tv, m] of pairs(t)) if (Math.abs(tv - m) < Math.abs(best)) best = tv - m;
     if (Math.abs(best) > SNAP_PX / this.view.s) return { d: 0, lines: [] };
     const lines = [], eps = 0.5 / this.view.s;
-    for (const t of targets) for (const tv of lines3(t)) for (const m of mv) {
+    for (const t of targets) for (const [tv, m] of pairs(t)) {
       if (Math.abs(tv - (m + best)) < eps) lines.push({ axis, pos: tv, a: Math.min(mb[q], t[q]), b: Math.max(mb[q] + mb[qlen], t[q] + t[qlen]) });
     }
     return { d: best, lines };
   }
 
   _snapMove(a, dx, dy, e) {
-    const cards = this._onlyCards();
+    // 便條，以及手機上的文字框：跟旁邊隔標準間距、對齊格子
+    const cards = this._onlyCards() || (this.touchEdit && [...this.sel].every(id => this._item(id)?.type === 'text'));
     if (!this.snap || e?.altKey || !a.mb || (!a.targets.length && !cards)) { this._drawGuides([]); return [dx, dy]; }
     const mb = { ...a.mb, x: a.mb.x + dx, y: a.mb.y + dy };
     const sx = this._snapAxis('x', mb, a.targets, cards ? NOTE.gap : 0);
@@ -832,43 +836,58 @@ export class Board {
   }
 
   // ---------- 便條 ----------
-  // 畫面上第一個空位：從左上角往下排，兩欄輪流，跟看得到的東西隔一個標準間距。回傳便條左上角的位置
-  _noteSlot(w) {
-    const v = this.viewBounds(), pad = NOTE.gap;
-    const boxes = this.items.map(it => ({ it, b: this._box(it) })).filter(({ b }) => b.x < v.x1 && b.x + b.w > v.x0 && b.y < v.y1 && b.y + b.h > v.y0);
-    // 欄的起點：跟看得到的便條同一排；沒有便條就從畫面左邊開始
-    const cards = boxes.filter(({ it }) => it.card).map(({ b }) => b.x);
-    const left = cards.length ? Math.min(...cards) : this.touchEdit ? grid(v.x0 + Math.max(0, (v.x1 - v.x0 - NOTE.full) / 2)) : grid(v.x0 + pad);
-    const columns = [left];
-    for (let x = left + NOTE.half + NOTE.gap; x + w <= Math.max(v.x1, left + NOTE.full) + 1; x += NOTE.half + NOTE.gap) columns.push(x);
-    let best = null;
-    for (const x of columns) {
-      let y = cards.length ? Math.min(...boxes.filter(({ it }) => it.card).map(({ b }) => b.y)) : grid(v.y0 + pad);
-      for (const { b } of boxes) if (b.x < x + w + 1 && b.x + b.w > x - 1) y = Math.max(y, grid(b.y + b.h + NOTE.gap + UNIT / 2 - 1));
-      if (!best || y < best.y - 1) best = { x, y };
+  // 新東西放哪裡：畫面中央（或 near），那裡有東西就放最近的空位，優先對齊旁邊的物件。只決定位置，不移動畫布。
+  // 手機要扣掉底部工具列，打字時還有鍵盤：放在鍵盤上面看得到的範圍，跳出鍵盤時畫布才不用跟著捲
+  _freeSpot(w, h, near = null) {
+    const { x, y, s } = this.view, margin = 8, below = !this.touchEdit ? 0 : near ? 90 : Math.max(90, this.keyboardH + 60);
+    const width = this.vp.clientWidth, height = Math.max(h * s + margin * 2, this.vp.clientHeight - below);
+    const x0 = (margin - x) / s, y0 = (margin - y) / s, x1 = Math.max(x0, (width - margin - x) / s - w), y1 = Math.max(y0, (height - margin - y) / s - h);
+    const want = near ?? { x: (width / 2 - x) / s - w / 2, y: (height / 2 - y) / s - h / 2 };
+    const center = { x: grid(want.x), y: grid(want.y) }, gap = NOTE.gap - 1;
+    const v = this.viewBounds(), around = [], ink = [];
+    for (const it of this.items) {
+      const b = this._box(it);
+      if (b.x > v.x1 || b.x + b.w < v.x0 || b.y > v.y1 || b.y + b.h < v.y0) continue;
+      if (it.type === 'stroke') ink.push(it); else around.push(b);
     }
-    return best;
+    const free = (px, py) => !around.some(b => b.x < px + w + gap && b.x + b.w + gap > px && b.y < py + h + gap && b.y + b.h + gap > py)
+      && !ink.some(it => it.pts.some(([a, c]) => a > px - 4 && a < px + w + 4 && c > py - 4 && c < py + h + 4));
+    const xs = new Set([center.x]), ys = new Set([center.y]);
+    for (const b of around.slice(-40)) {
+      for (const n of [b.x, b.x + b.w + NOTE.gap, b.x - NOTE.gap - w]) xs.add(r1(n));
+      for (const n of [b.y, grid(b.y + b.h + NOTE.gap + UNIT / 2 - 1), grid(b.y - NOTE.gap - h - UNIT / 2 + 1)]) ys.add(r1(n));
+    }
+    let best = null;
+    for (const px of xs) for (const py of ys) {
+      if ((px < x0 || px > x1 || py < y0 || py > y1) && !(px === center.x && py === center.y)) continue;
+      const d = Math.hypot(px - want.x, (py - want.y) * (py < want.y ? 1.6 : 1));  // 差不多近的話往下排
+      if ((!best || d < best.d) && free(px, py)) best = { x: px, y: py, d };
+    }
+    if (best) return { x: best.x, y: best.y };
+    // 看得到的地方都滿了：疊在中央，每張錯開一點
+    while (around.some(b => Math.abs(b.x - center.x) < 6 && Math.abs(b.y - center.y) < 6)) { center.x += UNIT * 2; center.y += UNIT * 2; }
+    return center;
+  }
+
+  // 新增沒有底色的文字框（手機版）：跟便條一樣自己找空位、馬上可以打字，寬度是全寬，不會打出手機畫面
+  addTextBox() {
+    const { size, ...look } = this.style.text;
+    // 全寬，畫面放不下就跟著畫面寬
+    const w = Math.min(NOTE.full, Math.floor((this.vp.clientWidth - 16) / this.view.s / UNIT) * UNIT);
+    return this.addNote({ card: false, w, look: { ...look, size } });
   }
 
   // 新增一張便條並馬上可以打字；沒打字就離開的話不留下空便條（見 _focusOut）
-  addNote({ fill = NOTE_COLORS[0], w = NOTE.half, text = '' } = {}) {
+  addNote({ fill = NOTE_COLORS[0], w = NOTE.half, text = '', card = true, look = { size: NOTE.size } } = {}) {
     if (this.readOnly) return;
     this.commitText();
     this._stopAnim();
-    // 手機上這一帶還沒有便條：先讓兩欄剛好置中，太窄的手機縮小一點放得下
-    if (this.touchEdit && Math.abs(this.view.s - 1) < .2 && !this.tidyTargets().length) {
-      const width = this.vp.clientWidth, s = Math.min(1, r2((width - 8) / NOTE.full)), left = grid((NOTE.gap - this.view.x) / this.view.s);
-      this.setView((width - NOTE.full * s) / 2 - left * s, this.view.y, s);
-    }
-    const at = this._noteSlot(w), before = this._snap();
-    const item = { id: uid(), type: 'text', card: true, ...at, w, size: NOTE.size, fill, text };
+    const at = this._freeSpot(w, card ? 52 : 32), before = this._snap();
+    const item = { id: uid(), type: 'text', ...at, w, ...look, ...(card ? { card, fill } : {}), text };
     this.items.push(item);
     this._mount(item);
     this.setSelection([]);
     this.editing = { id: item.id, item, before, orig: '', created: true };
-    // 太靠下時先把它帶到畫面上方，鍵盤彈出來才不會蓋住
-    const y = at.y * this.view.s + this.view.y, limit = this.vp.clientHeight * .4;
-    if (y > limit) this.setView(this.view.x, this.view.y - (y - limit), this.view.s);
     this._focusText(item.id);
     this.setSelection([item.id]);
     this.cb.onContext?.();
@@ -899,8 +918,7 @@ export class Board {
     if (this.readOnly || !this.sel.size) return;
     this.commitText();
     const u = this._union(this.sel), before = this._snap(), ids = [];
-    // 單張便條放到下一個空位；其他的往右下移一點
-    const at = this.sel.size === 1 && this._onlyCards() ? this._noteSlot(u.w) : { x: u.x + NOTE.gap, y: u.y + NOTE.gap };
+    const at = this._freeSpot(u.w, u.h, { x: u.x, y: u.y });  // 原本那個的旁邊
     for (const id of this.sel) {
       const copy = { ...structuredClone(this._item(id)), id: uid() }, dx = at.x - u.x, dy = at.y - u.y;
       if (copy.type === 'stroke') copy.pts = copy.pts.map(([x, y]) => [r1(x + dx), r1(y + dy)]);
@@ -909,17 +927,6 @@ export class Board {
     }
     this._commit(before);
     this.setSelection(ids);
-    this._reveal(ids);
-  }
-
-  _reveal(ids) {
-    const b = this.contentBounds(new Set(ids)), v = this.viewBounds();
-    if (b && (b.y1 > v.y1 || b.y0 < v.y0 || b.x1 > v.x1 || b.x0 < v.x0)) {
-      const s = this.view.s, m = 24;
-      const dx = b.x1 > v.x1 ? (v.x1 - b.x1) * s - m : b.x0 < v.x0 ? (v.x0 - b.x0) * s + m : 0;
-      const dy = b.y1 > v.y1 ? (v.y1 - b.y1) * s - m * 4 : b.y0 < v.y0 ? (v.y0 - b.y0) * s + m : 0;
-      this.animateView(this.view.x + dx, this.view.y + dy, s);
-    }
   }
 
   // 貼在這些便條上的東西（中心點落在便條裡的筆跡、圖片、文字）：便條 ID → 物件 ID。便條自動移動時要跟著走
@@ -943,16 +950,22 @@ export class Board {
   // 便條變高或變寬之後，被蓋到的便條往下讓，一張推一張；本來就在它上面的不動
   _makeRoom(id, old) {
     const root = this._item(id), notes = this.items.filter(it => it.card), boxes = new Map(notes.map(it => [it.id, this._box(it)]));
-    const on = this._attached(notes.filter(it => it.id !== id), boxes), placed = [boxes.get(id)];
+    const on = this._attached(notes.filter(it => it.id !== id), boxes), placed = [this._box(root)];
     for (const note of notes.filter(it => it !== root).sort((a, b) => a.y - b.y)) {
       const b = boxes.get(note.id);
       if (b.y < old.y - 1 || (b.y < old.y + old.h - 1 && b.x < old.x + old.w && b.x + b.w > old.x)) continue;
       const push = Math.max(b.y, ...placed.filter(p => p.x < b.x + b.w && p.x + p.w > b.x && p.y + p.h + NOTE.gap > b.y + 1 && p.y <= b.y + b.h).map(p => grid(p.y + p.h + NOTE.gap + UNIT / 2 - 1)));
       if (push <= b.y) continue;
       const dy = push - b.y;
-      for (const one of [note.id, ...on.get(note.id)]) this._shift(one, 0, dy);
+      for (const one of [note.id, ...on.get(note.id)]) if (one !== id) this._shift(one, 0, dy);
       placed.push({ ...b, y: push });
     }
+  }
+
+  // 手機上寬 w 的東西從 x 開始會超出畫面的話，改成置中（移動便條，不移動畫布）
+  _fitX(x, w) {
+    const v = this.viewBounds();
+    return this.touchEdit && (x + w > v.x1 || x < v.x0) && w <= v.x1 - v.x0 ? grid((v.x0 + v.x1 - w) / 2) : x;
   }
 
   // 半寬／全寬。變全寬時從這一排的左邊開始，不會超出手機畫面
@@ -962,7 +975,7 @@ export class Board {
     const before = this._snap(), old = this._box(it), own = this._own(id);
     if (w > it.w) {
       const row = this.items.filter(other => other.card).map(other => other.x).filter(x => x <= it.x && it.x - x < NOTE.full);
-      own.x = Math.min(it.x, ...row);
+      own.x = this._fitX(Math.min(it.x, ...row), w);
     }
     own.w = w;
     this._place(own);
@@ -997,7 +1010,7 @@ export class Board {
     const boxes = new Map(notes.map(it => [it.id, this._box(it)]));
     const on = this._attached(notes, boxes), moving = new Set([...ids, ...[...on.values()].flat()]);
     const obstacles = this.items.filter(it => !moving.has(it.id)).map(it => this._box(it));
-    const x0 = grid(Math.min(...[...boxes.values()].map(b => b.x))), y0 = grid(Math.min(...[...boxes.values()].map(b => b.y)));
+    const x0 = this._fitX(grid(Math.min(...[...boxes.values()].map(b => b.x))), columns * (NOTE.half + NOTE.gap) - NOTE.gap), y0 = grid(Math.min(...[...boxes.values()].map(b => b.y)));
     // 上緣差不到半張便條高的算同一排
     const order = [...notes].sort((m, n) => {
       const a = boxes.get(m.id), b = boxes.get(n.id);
@@ -1482,13 +1495,19 @@ export class Board {
       const rects = sel.getRangeAt(0).getClientRects();
       if (rects.length) r = rects[rects.length - 1];
     }
-    if (!r || (!r.width && !r.height)) r = body.getBoundingClientRect();
-    const m = 24;
+    // 空的文字框沒有游標位置可量：游標就在左上角，不能拿整個框當游標，不然全寬的框會被橫向捲走
+    if (!r || (!r.width && !r.height)) {
+      const b = body.getBoundingClientRect(), empty = !body.textContent;
+      r = empty ? { left: b.left, right: b.left + 2, top: b.top, bottom: b.bottom } : b;
+    }
+    // 手機的文字框幾乎跟畫面一樣寬，左右不用留邊，免得打到行尾時畫布一直抖
+    const m = 24, side = this.touchEdit ? 2 : m;
     let dx = 0, dy = 0;
-    if (r.bottom > vr.bottom - m) dy = vr.bottom - m - r.bottom;
+    const low = vr.bottom - m - (this.touchEdit ? 48 : 0);
+    if (r.bottom > low) dy = low - r.bottom;
     else if (r.top < vr.top + m) dy = vr.top + m - r.top;
-    if (r.right > vr.right - m) dx = vr.right - m - r.right;
-    else if (r.left < vr.left + m) dx = vr.left + m - r.left;
+    if (r.right > vr.right - side) dx = vr.right - side - r.right;
+    else if (r.left < vr.left + side) dx = vr.left + side - r.left;
     if (dx || dy) this.setView(this.view.x + dx, this.view.y + dy, this.view.s);
   }
 
@@ -2487,7 +2506,7 @@ export class Board {
       else this._commit(ed.before);
     } else {
       this._renderText(ed.id);
-      if (ed.item.card && text !== ed.orig) this._makeRoom(ed.id, ed.box ?? { ...this._box(ed.item), h: 1 });
+      if ((ed.item.card || (this.touchEdit && ed.item.w)) && text !== ed.orig) this._makeRoom(ed.id, ed.box ?? { ...this._box(ed.item), h: 1 });
       if (ed.created || ed.styled || text !== ed.orig) this._commit(ed.before);
       // 焦點移到文字格式的選項（例如自訂顏色）：選取這個文字框，格式才套得到它
       const keep = e.relatedTarget?.closest?.('[data-keep-text]');

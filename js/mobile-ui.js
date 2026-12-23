@@ -1,5 +1,5 @@
 // 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
-//   平常：筆、圖片、＋便條、整理、復原
+//   平常：手寫、文字、＋便條、圖片、整理、復原
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
 //   打字：待辦、項目、標題、粗體、顏色，貼在鍵盤上面
@@ -44,7 +44,7 @@ const ICONS = {
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
 const LABELED = ['home', 'pick'];  // 這兩排的圖示下面有小字
-const SHORT = { 新增便條: '便條' };
+const SHORT = { 新增便條: '便條', 新增文字: '文字' };
 const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // actions：{ tool(name), brush(tool), setBrush(tool, key, value, live), image(), paste(), minimap(), find(), exportPage(), share()（沒有就不顯示）, settings(), toast(msg) }
@@ -150,8 +150,9 @@ export function setupMobile({ board, actions }) {
 
   function openNoteColor() {
     const format = board.textFormat();
-    openSheet('顏色', heading('底色'), swatches(format?.card ? NOTE_COLORS : [null, ...NOTE_COLORS], format?.fill ?? null, color => { board.setTextBox('fill', color); update(); }),
-      heading('文字'), swatches([null, ...INK], format?.color ?? null, color => { board.setTextStyle('color', color); }));
+    const fill = [heading('底色'), swatches(format?.card ? NOTE_COLORS : [null, ...NOTE_COLORS], format?.fill ?? null, color => { board.setTextBox('fill', color); update(); })];
+    const text = [heading('文字'), swatches([null, ...INK], format?.color ?? null, color => { board.setTextStyle('color', color); update(); })];
+    openSheet('顏色', ...(format?.card ? [...fill, ...text] : [...text, ...fill]));
   }
   function openTextStyle() {
     const format = board.textFormat();
@@ -188,6 +189,8 @@ export function setupMobile({ board, actions }) {
   }
 
   // ---------- 底部工具列 ----------
+  // 顏色鈕：便條是底色，沒有底色的文字框是字的顏色
+  const swatch = format => format?.fill ?? (format?.card ? '#ffffff' : format?.color ?? getComputedStyle(board.vp).color);
   // [圖示, 名稱, 動作, { on, disabled, color, main }]
   function layout() {
     if (board.readOnly) return ['none', []];
@@ -196,7 +199,7 @@ export function setupMobile({ board, actions }) {
       const format = board.textFormat();
       return ['type', [
         ['check', '待辦', () => board.togglePrefix('- [ ] ')], ['list', '項目', () => board.togglePrefix('- ')], ['heading', '標題', () => board.togglePrefix('# ')],
-        ['bold', '粗體', () => board.toggleMark('bold')], ['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }],
+        ['bold', '粗體', () => board.toggleMark('bold')], ['', '顏色', openNoteColor, { color: swatch(format) }],
         ['done', '完成', () => { board.commitText(); board.setSelection([]); }, { main: true }],
       ]];
     }
@@ -206,7 +209,7 @@ export function setupMobile({ board, actions }) {
       const copy = ['copy', '複製', () => board.duplicateSelected()], trash = ['trash', '刪除', () => board.deleteSelected(), { danger: true }];
       const close = ['done', '完成', () => { board.setSelection([]); if (board.tool === 'lasso') actions.tool('select'); }, { main: true }];
       if (one && only?.type === 'text') return ['pick', [
-        ['edit', '編輯', () => board._focusText(only.id)], ['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }],
+        ['edit', '編輯', () => board._focusText(only.id)], ['', '顏色', openNoteColor, { color: swatch(format) }],
         ...(only.card ? [[only.w > (NOTE.half + NOTE.full) / 2 ? 'half' : 'full', only.w > (NOTE.half + NOTE.full) / 2 ? '半寬' : '全寬', () => { board.setNoteWidth(only.w > (NOTE.half + NOTE.full) / 2 ? NOTE.half : NOTE.full); update(); }]]
           : [['full', '變便條', () => { board.toNote(NOTE_COLORS[0]); update(); }]]),
         ['text', '文字', openTextStyle], copy, trash, close,
@@ -216,7 +219,7 @@ export function setupMobile({ board, actions }) {
         const tool = board.strokeTargets('pen').length ? 'pen' : 'hl';
         return ['pick', [['', '顏色', () => openBrush(tool), { color: actions.brush(tool).color }], ...(one ? [] : [['align', '對齊', openAlign]]), copy, trash, close]];
       }
-      return ['pick', [['tidy', '整理', tidy], ['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: format?.fill ?? '#ffffff' }]] : []), copy, trash, close]];
+      return ['pick', [['tidy', '整理', tidy], ['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: swatch(format) }]] : []), copy, trash, close]];
     }
     if (drawing) {
       lastBrush = board.tool === 'hl' ? 'hl' : board.tool === 'pen' ? 'pen' : lastBrush;
@@ -229,9 +232,9 @@ export function setupMobile({ board, actions }) {
       ]];
     }
     return ['home', [
-      ['pen', '手寫', () => actions.tool(lastBrush)], ['image', '圖片', actions.image],
+      ['pen', '手寫', () => actions.tool(lastBrush)], ['edit', '新增文字', () => board.addTextBox()],
       ['plus', '新增便條', () => board.addNote({ fill: actions.noteColor() }), { main: true }],
-      ['tidy', '整理', tidy], history[1] && !history[0] ? redo : undo,
+      ['image', '圖片', actions.image], ['tidy', '整理', tidy], history[1] && !history[0] ? redo : undo,
     ]];
   }
 
@@ -256,6 +259,18 @@ export function setupMobile({ board, actions }) {
       return button;
     }));
   }
+
+  // 鍵盤多高：量過就記著，沒量過先估計。電腦上（縮窄的視窗、開發者工具）沒有螢幕鍵盤
+  const { platform = '', maxTouchPoints } = navigator, computer = /^(Win|Linux x86)/.test(platform) || (/^Mac/.test(platform) && maxTouchPoints <= 1);
+  let saved = null;
+  try { saved = localStorage.getItem('keyboardH'); } catch { /* ignore */ }
+  board.keyboardH = saved !== null ? Number(saved) : computer ? 0 : Math.round(innerHeight * .4);
+  window.visualViewport?.addEventListener('resize', () => {
+    const height = Math.round(innerHeight - visualViewport.height);
+    if (!PHONE.matches || !board.editing || height < 120 || visualViewport.scale > 1.01) return;
+    board.keyboardH = height;
+    try { localStorage.setItem('keyboardH', height); } catch { /* ignore */ }
+  });
 
   function view({ s }) {
     zoom.textContent = Math.round(s * 100) + '%';

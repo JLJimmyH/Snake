@@ -90,6 +90,8 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
   window.addEventListener('resize', () => close());
   system.addEventListener('change', () => { if (theme === 'system') apply(); });
+  // 手機版面的畫布底色不一樣（css/style.css）：視窗縮放跨過那個寬度時跟著換
+  matchMedia('(max-width: 767px)').addEventListener('change', apply);
   // 其他分頁改了設定也跟著換
   window.addEventListener('storage', e => {
     if (e.key !== 'theme' && e.key !== 'canvasColor') return;

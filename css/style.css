@@ -1267,9 +1267,9 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #dock:is([data-mode=home], [data-mode=pick]) .dock-btn { height: 50px; align-content: center; gap: 5px; border-radius: 18px; }
   #dock:is([data-mode=home], [data-mode=pick]) svg.i { width: 22px; height: 22px; }
   #dock[data-mode=pick] .dock-color { width: 22px; height: 22px; }
-  #dock[data-mode=home] { gap: 4px; padding: 6px 10px; border-radius: 30px; }
+  #dock[data-mode=home] { gap: 2px; padding: 6px 8px; border-radius: 30px; }
   #dock[data-mode=home] .dock-btn { flex-basis: 54px; width: 54px; }
-  #dock[data-mode=home] .dock-btn.main { flex-basis: 66px; width: 66px; margin: 0 4px; border-radius: 22px; }
+  #dock[data-mode=home] .dock-btn.main { flex-basis: 64px; width: 64px; margin: 0 3px; border-radius: 22px; }
   #dock[data-mode=pick] .dock-btn.main .dock-label { display: none; }
   #dock[data-mode=pick] .dock-btn.main { border-radius: 25px; }
   /* 打字時貼著鍵盤，整條寬 */
