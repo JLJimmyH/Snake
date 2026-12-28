@@ -217,7 +217,9 @@ export class Board {
       handle.setAttribute('aria-label', direction === 'rotate' ? '旋轉' : '縮放 ' + direction);
       this.selBox.append(handle);
     }
-    this.uiLayer.append(this.selBox);
+    this.groupBox = h('div', 'group-box');  // 淡淡的外框：接下來新增的東西會加進這一組，或選到的東西屬於這一組
+    this.groupBox.hidden = true;
+    this.uiLayer.append(this.groupBox, this.selBox);
     this.peerLayer = h('div', 'layer peer-layer');  // 即時協作：其他人的游標與選取
     this.world.append(this.imgLayer, this.svg, this.textLayer, this.uiLayer, this.peerLayer);
     this.cursor = h('div', 'eraser-cursor');
@@ -257,6 +259,9 @@ export class Board {
     this.keyboardH = 0;       // 手機鍵盤的高度（js/mobile-ui.js 量到的，或估計值）
     this.touchEdit = false;   // 手機版：點已經選取的文字框＝編輯；按住物件不放＝拿起來拖
     this.guides = null;
+    this.openGroup = null;    // 手機版：剛新增的那一組，外框還在就繼續加進去；點空白處結束（見 _tapSelect）
+    this.inkId = null;        // 這一次手寫（開始畫到按完成）的筆跡共用的 ink
+    this.quietUntil = 0;      // 剛按完成：這之前點到空白處不算結束一組
     this.sel = new Set();
     this.selBounds = null;
     this.undoStack = [];
@@ -273,6 +278,7 @@ export class Board {
     this.pointers.clear();
     this.editing = null;
     this.cropping = null;
+    this.openGroup = this.inkId = null;
     this._dragHandle(null);
     this.sel = new Set();
     this.items = doc?.items ?? [];
@@ -404,6 +410,7 @@ export class Board {
     this.endCrop();
     this.tool = t;
     if (t === 'pen' || t === 'hl') this.lastBrush = t;
+    if (t === 'select' || t === 'text') this.inkId = null;
     this.vp.dataset.tool = t;
     this.cursor.hidden = true;
     if (t !== 'select' && t !== 'lasso') this.setSelection([]);
@@ -715,6 +722,87 @@ export class Board {
     this.cb.onContext?.();
   }
 
+  // ---------- 一組 ----------
+  // item.group：值一樣的是同一組，點一下選整組，再點一下選其中一個。
+  // item.ink：同一次手寫的筆跡，當成一個東西，不會只選到其中一筆。
+  _unitKey(it) { return it.ink ?? it.id; }
+  _unitIds(it) { return it.ink ? this.items.filter(o => o.ink === it.ink && o.group === it.group).map(o => o.id) : [it.id]; }
+  _groupItems(gid) { return gid ? this.items.filter(it => it.group === gid) : []; }
+
+  // 目前選取的是：units 幾個東西；whole＝剛好是整組；inside＝某一組裡面的一部分（都是那一組的 ID，不是就 null）
+  groupState() {
+    const items = this.sel.size ? this.items.filter(it => this.sel.has(it.id)) : [], gid = items[0]?.group;
+    const units = new Set(items.map(it => this._unitKey(it))).size, none = { units, whole: null, inside: null };
+    if (!gid || items.some(it => it.group !== gid)) return none;
+    const all = this._groupItems(gid);
+    if (new Set(all.map(it => this._unitKey(it))).size < 2) return none;
+    return all.length === items.length ? { units, whole: gid, inside: null } : { units, whole: null, inside: gid };
+  }
+
+  // 點到這個物件要選哪些：先選整組；已經選了那一組或組裡的東西，就只選它
+  pick(it) {
+    const { whole, inside } = this.groupState();
+    return !it.group || it.group === whole || it.group === inside ? this._unitIds(it) : this._groupItems(it.group).map(o => o.id);
+  }
+
+  // 新增的東西加進剛才那一組；那一組已經滑出畫面就另外開一組，不會加到看不見的地方
+  _join(item) {
+    if (!this.touchEdit) return item;
+    const b = this._union(this._groupItems(this.openGroup).map(it => it.id)), v = this.viewBounds();
+    if (b && (b.x > v.x1 || b.x + b.w < v.x0 || b.y > v.y1 || b.y + b.h < v.y0)) this.openGroup = null;
+    item.group = this.openGroup ??= uid();
+    if (item.type === 'stroke') item.ink = this.inkId ??= uid();
+    return item;
+  }
+
+  // 複製出來的自成一組，不會跟原本的黏在一起。keep：在這一組裡面複製，留在同一組
+  _regroup(items, keep = null) {
+    const ids = new Map(), fresh = old => ids.get(old) ?? ids.set(old, uid()).get(old);
+    for (const it of items) {
+      if (it.ink) it.ink = fresh(it.ink);
+      if (it.group && it.group !== keep) it.group = fresh(it.group);
+    }
+  }
+
+  _setGroup(ids, gid) {
+    const before = this._snap();
+    for (const id of ids) { const own = this._own(id); if (gid) own.group = gid; else delete own.group; }
+    this._commit(before);
+  }
+
+  groupSelected() {
+    if (this.readOnly || this.groupState().units < 2) return;
+    const ids = [...new Set(this.items.filter(it => this.sel.has(it.id)).flatMap(it => this._unitIds(it)))];
+    this._setGroup(ids, uid());
+    this.setSelection(ids);
+  }
+
+  ungroup() {
+    const { whole, inside } = this.groupState(), gid = whole ?? inside;
+    if (this.readOnly || !gid) return;
+    if (this.openGroup === gid) this.openGroup = null;
+    this._setGroup(this._groupItems(gid).map(it => it.id), null);
+    this.setSelection([]);
+  }
+
+  // 選到的東西離開這一組，其他的還是一組
+  leaveGroup() {
+    if (this.readOnly || !this.groupState().inside) return;
+    this._setGroup([...this.sel], null);
+    this.setSelection([...this.sel]);
+  }
+
+  _updateGroupBox() {
+    const { whole, inside } = this.groupState(), items = this._groupItems(inside ?? (whole ? null : this.openGroup));
+    // 選取框已經圈著全部，或只有正在畫的這幾筆時，不用再圈一次
+    const b = !this.readOnly && !items.every(it => this.sel.has(it.id)) && !(this.inkId && items.every(it => it.ink === this.inkId))
+      ? this._union(items.map(it => it.id)) : null;
+    this.groupBox.hidden = !b;
+    if (!b) return;
+    const pad = 9 / this.view.s;
+    Object.assign(this.groupBox.style, { left: b.x - pad + 'px', top: b.y - pad + 'px', width: b.w + pad * 2 + 'px', height: b.h + pad * 2 + 'px' });
+  }
+
   // ---------- 對齊與吸附 ----------
   // 這些物件合起來的外框（世界座標）
   _union(ids) {
@@ -834,13 +922,21 @@ export class Board {
 
   // ---------- 便條 ----------
   // 新東西放哪裡：畫面中央（或 near），那裡有東西就放最近的空位，優先對齊旁邊的物件。只決定位置，不移動畫布。
-  // 手機要扣掉底部工具列，打字時還有鍵盤：放在鍵盤上面看得到的範圍，跳出鍵盤時畫布才不用跟著捲
+  // 手機要扣掉底部工具列，打字時還有鍵盤：先找鍵盤上面看得到的範圍，跳出鍵盤時畫布才不用跟著捲；
+  // 那裡滿了就用整個畫面，再滿就排到最下面，接連新增才不會一張蓋一張
   _freeSpot(w, h, near = null) {
-    const { x, y, s } = this.view, margin = 8, below = !this.touchEdit ? 0 : near ? 90 : Math.max(90, this.keyboardH + 60);
+    if (this.touchEdit && !near) return this._spot(w, h, null, Math.max(90, this.keyboardH + 60)) ?? this._spot(w, h, null, 90) ?? this._spot(w, h, null, 90, true);
+    return this._spot(w, h, near, this.touchEdit ? 90 : 0, true);
+  }
+
+  // below：底部不能用的高度（螢幕 px）。last：真的沒有空位也要給一個位置
+  _spot(w, h, near, below, last = false) {
+    const { x, y, s } = this.view, margin = 8;
     const width = this.vp.clientWidth, height = Math.max(h * s + margin * 2, this.vp.clientHeight - below);
     const x0 = (margin - x) / s, y0 = (margin - y) / s, x1 = Math.max(x0, (width - margin - x) / s - w), y1 = Math.max(y0, (height - margin - y) / s - h);
     const want = near ?? { x: (width / 2 - x) / s - w / 2, y: (height / 2 - y) / s - h / 2 };
-    const center = { x: grid(want.x), y: grid(want.y) }, gap = NOTE.gap - 1;
+    // 對齊格子後可能剛好超出畫面幾 px（例如 360 寬手機上的全寬文字框），拉回來，不然每個空位都會被當成放不下
+    const center = { x: clamp(grid(want.x), x0, x1), y: grid(want.y) }, gap = NOTE.gap - 1;
     const v = this.viewBounds(), around = [], ink = [];
     for (const it of this.items) {
       const b = this._box(it);
@@ -861,7 +957,9 @@ export class Board {
       if ((!best || d < best.d) && free(px, py)) best = { x: px, y: py, d };
     }
     if (best) return { x: best.x, y: best.y };
-    // 看得到的地方都滿了：疊在中央，每張錯開一點
+    if (!last) return null;
+    // 看得到的地方都滿了：手機排在最下面（打字時畫布會捲過去），其他的疊在中央，每張錯開一點
+    if (this.touchEdit && !near && around.length) return { x: center.x, y: grid(Math.max(...around.map(b => b.y + b.h)) + NOTE.gap + UNIT / 2 - 1) };
     while (around.some(b => Math.abs(b.x - center.x) < 6 && Math.abs(b.y - center.y) < 6)) { center.x += UNIT * 2; center.y += UNIT * 2; }
     return center;
   }
@@ -880,7 +978,7 @@ export class Board {
     this.commitText();
     this._stopAnim();
     const at = this._freeSpot(w, card ? 52 : 32), before = this._snap();
-    const item = { id: uid(), type: 'text', ...at, w, ...look, ...(card ? { card, fill } : {}), text };
+    const item = this._join({ id: uid(), type: 'text', ...at, w, ...look, ...(card ? { card, fill } : {}), text });
     this.items.push(item);
     this._mount(item);
     this.setSelection([]);
@@ -916,8 +1014,10 @@ export class Board {
     this.commitText();
     const u = this._union(this.sel), before = this._snap(), ids = [];
     const at = this._freeSpot(u.w, u.h, { x: u.x, y: u.y });  // 原本那個的旁邊
-    for (const id of this.sel) {
-      const copy = { ...structuredClone(this._item(id)), id: uid() }, dx = at.x - u.x, dy = at.y - u.y;
+    const copies = [...this.sel].map(id => ({ ...structuredClone(this._item(id)), id: uid() }));
+    this._regroup(copies, this.groupState().inside);
+    for (const copy of copies) {
+      const dx = at.x - u.x, dy = at.y - u.y;
       if (copy.type === 'stroke') copy.pts = copy.pts.map(([x, y]) => [r1(x + dx), r1(y + dy)]);
       else { copy.x = r1(copy.x + dx); copy.y = r1(copy.y + dy); }
       this.items.push(copy); this._mount(copy); ids.push(copy.id);
@@ -988,9 +1088,10 @@ export class Board {
   alignSelected(kind) {
     if (this.readOnly) return;
     this.commitText();
-    const items = [...this.sel].map(id => this._item(id)).filter(Boolean);
-    if (items.length < 2) return;
-    const rows = items.map(it => ({ it, b: this._box(it) }));
+    const units = new Map();
+    for (const it of this.items) if (this.sel.has(it.id)) units.set(this._unitKey(it), [...units.get(this._unitKey(it)) ?? [], it]);
+    if (units.size < 2) return;
+    const rows = [...units.values()].map(its => ({ its, it: its[0], b: this._union(its.map(it => it.id)) }));  // 一次手寫的筆跡一起動
     const u = this._union(this.sel);
     const move = new Map(rows.map(r => [r.it.id, [0, 0]]));
     const widths = new Map();
@@ -1023,17 +1124,10 @@ export class Board {
     const changed = rows.filter(r => move.get(r.it.id).some(v => Math.abs(v) > 0.05) || widths.has(r.it.id) && widths.get(r.it.id) !== r.it.w);
     if (!changed.length) return;
     const before = this._snap();
-    for (const { it } of changed) {
-      const [dx, dy] = move.get(it.id), own = this._own(it.id);
-      if (own.type === 'stroke') {
-        own.pts = own.pts.map(([x, y]) => [r1(x + dx), r1(y + dy)]);
-        this.els.get(own.id)?.setAttribute('d', pathData(own.pts));
-        continue;
-      }
-      own.x = r1(own.x + dx);
-      own.y = r1(own.y + dy);
-      if (widths.has(own.id)) own.w = widths.get(own.id);
-      this._place(own);
+    for (const { its, it } of changed) {
+      const [dx, dy] = move.get(it.id);
+      for (const one of its) this._shift(one.id, dx, dy);
+      if (widths.has(it.id)) { const own = this._own(it.id); own.w = widths.get(it.id); this._place(own); }
     }
     this._commit(before);
     this._updateSelBox();
@@ -1228,6 +1322,7 @@ export class Board {
     this.commitText();
     const before = this._snap();
     const item = { id: uid(), type: 'text', x: r1(position.x), y: r1(position.y), size: this.style.text.size, text };
+    this._join(item);
     this.items.push(item); this._mount(item); this._commit(before); this.setSelection([item.id]);
   }
 
@@ -1243,7 +1338,7 @@ export class Board {
     const k = Math.min(1 / s, (r.width * 0.8 / s) / w, (r.height * 0.8 / s) / ih);
     const iw = w * k, ihh = ih * k;
     const c = position ?? this.toWorld(r.left + r.width / 2, r.top + r.height / 2);
-    const item = { id: uid(), type: 'image', blobId, x: r1(c.x - iw / 2), y: r1(c.y - ihh / 2), w: r1(iw), h: r1(ihh) };
+    const item = this._join({ id: uid(), type: 'image', blobId, x: r1(c.x - iw / 2), y: r1(c.y - ihh / 2), w: r1(iw), h: r1(ihh) });
 
     const before = this._snap();
     this.items.push(item);
@@ -1257,6 +1352,7 @@ export class Board {
     if (this.readOnly || !items.length) return;
     this.commitText();
     const before = this._snap();
+    this._regroup(items);
     for (const item of items) { this.items.push(item); this._mount(item); }
     this._commit(before);
     this.setSelection(items.map(it => it.id));
@@ -1660,7 +1756,8 @@ export class Board {
       if (this.action !== pan || pan.moved) return;
       const hit = this._hitsAt(w)[0];
       if (!hit) return;
-      this.setSelection([hit.id]);
+      if (hit.group !== this.openGroup) this.openGroup = null;
+      this.setSelection(this.pick(hit));
       this._startMove(base, w);
       this.action.picked = true;
       navigator.vibrate?.(12);
@@ -1751,7 +1848,7 @@ export class Board {
 
     switch (a.kind) {
       case 'draw':
-        this.items.push(a.item);
+        this.items.push(this._join(a.item));
         this._commit(a.before);
         break;
       case 'erase':
@@ -1771,6 +1868,7 @@ export class Board {
         else if (a.link) this._openLink(a.link);
         else if (!a.picked) {
           const only = this.sel.size === 1 && this._item([...this.sel][0]);
+          if (this._doubleTap(e, a.start)) break;
           if (this.touchEdit && a.ptype === 'touch' && only?.type === 'text') this._focusText(only.id);
           else this._tapSelect(a.start);
         }
@@ -1790,9 +1888,22 @@ export class Board {
         if (a.moved || !a.at) break;
         if (this.cropping) this.endCrop();
         else if (this.tool === 'text') this._newText(a.at);
-        else if (this.tool === 'select' || this.tool === 'lasso') this._tapSelect(a.at);
+        else if ((this.tool === 'select' || this.tool === 'lasso') && !this._doubleTap(e, a.at)) this._tapSelect(a.at, a.defer);
         break;
     }
+  }
+
+  // 手機：快速點兩下文字＝直接打字，不管它在不在一組裡。第一下照常選取
+  _doubleTap(e, w) {
+    const last = this.lastTap;
+    this.lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    if (!this.touchEdit || e.pointerType !== 'touch' || !last || this.lastTap.t - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
+    const hit = this._hitsAt(w)[0];
+    if (hit?.type !== 'text' || !this.sel.has(hit.id)) return false;
+    this.lastTap = null;
+    this.setSelection([hit.id]);
+    this._focusText(hit.id);
+    return true;
   }
 
   // 被雙指手勢或觸控筆打斷的動作
@@ -1999,10 +2110,10 @@ export class Board {
     // 文字框不能旋轉，選取裡有文字就不給旋轉把手
     const types = this.selectedTypes(), text = types.has('text'), onlyText = text && types.size === 1;
     // 編輯文字時只留左右兩個寬度把手，免得打字時誤拉到縮放
-    const typing = !!this.editing, cards = this._onlyCards();
+    const typing = !!this.editing, cards = this._onlyCards(), { whole } = this.groupState();
     for (const handle of this.selBox.children) {
       const d = handle.dataset.transform;
-      handle.hidden = this.readOnly || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w')
+      handle.hidden = this.readOnly || !!whole || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w')
         || (onlyText && (d === 'n' || d === 's'));  // 文字框的高度跟著內容，上下拉沒有意義
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -2013,6 +2124,7 @@ export class Board {
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
       x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
     }
+    this._updateGroupBox();
     if (x0 === Infinity) {
       this.selBounds = null;
       this.selBox.hidden = true;
@@ -2025,7 +2137,8 @@ export class Board {
     // 框在螢幕上太窄／太矮時，那個方向的邊中把手會跟角落擠在一起，CSS 把它藏掉
     this.selBox.toggleAttribute('data-narrow', (x1 - x0 + 2 * px) * this.view.s < 100);
     this.selBox.toggleAttribute('data-short', (y1 - y0 + 2 * py) * this.view.s < 100);
-    this.selBox.toggleAttribute('data-cards', cards);
+    this.selBox.toggleAttribute('data-cards', cards && !whole);
+    this.selBox.toggleAttribute('data-group', !!whole);
     this._placeSelBox(0, 0);
     this.selBox.hidden = !!this.cropping;
   }
@@ -2062,12 +2175,16 @@ export class Board {
       this.els.get(a.id).compareDocumentPosition(this.els.get(b.id)) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1);
   }
 
-  // 點一下選最上層；在已選取的物件上再點一下改選下一層（到底後回到最上層）
-  _tapSelect(w) {
-    const hits = this._hitsAt(w);
-    const cur = this.sel.size === 1 ? hits.findIndex(it => this.sel.has(it.id)) : -1;
-    const hit = hits[(cur + 1) % hits.length];
-    this.setSelection(hit ? [hit.id] : []);
+  // 點一下選最上層那個東西的整組，再點一下只選它；已經只選它時再點一下改選下一層（到底後回到最上層）。
+  // 點空白處：先結束打字（typing）或取消選取，都沒有的話才結束正在加東西的那一組
+  _tapSelect(w, typing = false) {
+    const seen = new Set(), hits = this._hitsAt(w).filter(it => !seen.has(this._unitKey(it)) && seen.add(this._unitKey(it)));
+    const { units, whole } = this.groupState();
+    const cur = units === 1 && !whole ? hits.findIndex(it => this.sel.has(it.id)) : -1;
+    const hit = hits[(cur + 1) % hits.length], stay = typing || this.sel.size > 0 || performance.now() < this.quietUntil;
+    if (hit ? hit.group !== this.openGroup : !stay) this.openGroup = null;
+    this.setSelection(hit ? this.pick(hit) : []);
+    this._updateGroupBox();
   }
 
   // 選取工具雙擊文字框＝進入編輯（就算已經選取），雙擊圖片＝裁切。
@@ -2108,13 +2225,13 @@ export class Board {
     const hits = this._hitsAt(w);
     const hit = hits[0];
     if (e.shiftKey && hit) {
-      const ids = new Set(this.sel);
-      if (ids.has(hit.id)) ids.delete(hit.id); else ids.add(hit.id);
+      const ids = new Set(this.sel), add = !ids.has(hit.id);
+      for (const id of add ? this.pick(hit) : hit.group ? this._groupItems(hit.group).map(it => it.id) : this._unitIds(hit)) add ? ids.add(id) : ids.delete(id);
       return this.setSelection([...ids]);
     }
     const onSel = hits.some(it => this.sel.has(it.id));
     if (hit && !onSel) {
-      this.setSelection([hit.id]);
+      this.setSelection(this.pick(hit));
       this._startMove(base, w);
       this.action.picked = true;
       return;
@@ -2168,6 +2285,7 @@ export class Board {
 
   _beginMove(a) {
     a.moved = true;
+    this.groupBox.hidden = true;  // 放開再重新圈
     a.targets = this._snapTargets(this.sel);
     a.mb = this._union(this.sel);
     a.orig = new Map();
@@ -2601,12 +2719,13 @@ export class Board {
 
   _commit(before) {
     if (this.historyDelegate) {
-      this.cb.onChange?.(); this._history(); return;
+      this._updateGroupBox(); this.cb.onChange?.(); this._history(); return;
     }
     this.undoStack.push(before);
     if (this.undoStack.length > HISTORY) this.undoStack.shift();
     this.redoStack.length = 0;
     this._history();
+    this._updateGroupBox();
     this.cb.onChange?.();
   }
 

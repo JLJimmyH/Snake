@@ -12,11 +12,19 @@ with sync_playwright() as pw:
     cdp = context.new_cdp_session(page)
     def touch(kind, *points): cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(points)]})
     def dock(label): page.locator(f'#dock [aria-label="{label}"]').tap()
+    def add(label):
+        main = page.locator('.dock-add')
+        if main.get_attribute('aria-label') == '新增' + label: main.tap()
+        else: page.locator('.dock-more').tap(); page.locator('#add-menu button', has_text=label).tap()
+    # 結束正在加東西的那一組：之後的東西不會自動跟前面的成一組
+    def loose():
+        page.wait_for_timeout(650); at = page.evaluate("()=>{const v=document.querySelector('#viewport').getBoundingClientRect();for(let y=v.top+12;y<v.bottom-110;y+=12)for(let x=10;x<v.right-8;x+=12){const e=document.elementFromPoint(x,y);if(e?.closest('#viewport')&&!e.closest('.item,button,.nav-btn,#nav'))return [x,y]}}")
+        page.touchscreen.tap(*at); expect(page.locator('.group-box')).to_be_hidden()
     def mode(name): expect(page.locator('#dock')).to_have_attribute('data-mode', name)
     def items(): return page.evaluate(ITEMS)
     def cards(): return [i for i in items() if i.get('card')]
     def close_sheet(): page.locator('#sheet-scrim').tap(position={'x': 200, 'y': 40}); expect(page.locator('#sheet')).to_be_hidden()
-    def note(text): dock('新增便條'); mode('type'); page.keyboard.type(text); dock('完成'); mode('home')
+    def note(text): add('便條'); mode('type'); page.keyboard.type(text); dock('完成'); mode('home'); loose()
     def center(i): b = page.locator('.text-item.card').nth(i).bounding_box(); return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
 
     page.goto(BASE); expect(page.locator('#page-title')).to_have_value('歡迎使用'); mode('home')
@@ -30,7 +38,7 @@ with sync_playwright() as pw:
     fits()
     # 浮著的時候是霧面玻璃，打字時貼著鍵盤要是實心
     glass = lambda: 'blur' in page.evaluate("getComputedStyle(document.querySelector('#dock')).backdropFilter")
-    assert glass(); dock('新增便條'); mode('type'); assert not glass(); dock('完成'); mode('home')
+    assert glass(); add('便條'); mode('type'); assert not glass(); dock('完成'); mode('home')
     print('PASS: the dock replaces the desktop toolbar and every button is within reach')
 
     # 2. 新便條直接出現在畫面中央，畫布一點都不動；中央有東西就放旁邊的空位，不會疊在一起；沒打字就離開不留空便條
@@ -38,10 +46,10 @@ with sync_playwright() as pw:
     watch = "()=>{window.__moves=[];new MutationObserver(()=>__moves.push(document.querySelector('.world').style.transform)).observe(document.querySelector('.world'),{attributes:true,attributeFilter:['style']})}"; page.evaluate(watch)
     start = page.evaluate(world)
     def still(): moves = page.evaluate("__moves"); assert page.evaluate(world) == start and all(m == start for m in moves), (start, moves)
-    dock('新增便條'); page.wait_for_timeout(500); b = page.locator('.text-item.card').first.bounding_box(); area = page.locator('#viewport').bounding_box()
-    assert abs(b['x'] + b['width'] / 2 - 195) < 6 and abs(b['y'] + 26 - (area['y'] + (area['height'] - 90) / 2)) < 12, (b, area); still(); page.keyboard.type('一\n二\n三'); dock('完成')
+    add('便條'); page.wait_for_timeout(500); b = page.locator('.text-item.card').first.bounding_box(); area = page.locator('#viewport').bounding_box()
+    assert abs(b['x'] + b['width'] / 2 - 195) < 6 and abs(b['y'] + 26 - (area['y'] + (area['height'] - 90) / 2)) < 12, (b, area); still(); page.keyboard.type('一\n二\n三'); dock('完成'); loose()
     for text in ('短的', '再一張', '第四張'): note(text)
-    dock('新增便條'); mode('type'); dock('完成'); mode('home'); still()
+    add('便條'); mode('type'); dock('完成'); mode('home'); still()
     def apart(least=15):
         B = [n.bounding_box() for n in page.locator('.text-item').all()]
         bad = [(p, q) for i, p in enumerate(B) for q in B[i + 1:] if p['x'] < q['x'] + q['width'] and q['x'] < p['x'] + p['width'] and p['y'] < q['y'] + q['height'] + least and q['y'] < p['y'] + p['height'] + least]
@@ -93,8 +101,8 @@ with sync_playwright() as pw:
     # 6. 沒有底色的文字框：自己找空位、不超出畫面；選到可以改字色、變便條；沒打字不留空的
     page.locator('#sb-toggle').tap(); page.wait_for_timeout(250); page.locator('#add-root').tap(); page.locator('#page-title').press('Enter'); expect(page.locator('.text-item')).to_have_count(0); page.wait_for_timeout(350)
     page.wait_for_timeout(100); start = page.evaluate(world); page.evaluate(watch)
-    dock('新增文字'); mode('type'); page.keyboard.type('一行很長很長的文字，長到一定會超過手機的寬度，所以要自己換行才看得到後面'); dock('完成'); mode('home'); note('便條')
-    dock('新增文字'); dock('完成'); mode('home'); got = items(); assert len(got) == 2 and not got[0].get('card') and not got[0].get('fill') and got[1]['card'], got
+    add('文字'); mode('type'); page.keyboard.type('一行很長很長的文字，長到一定會超過手機的寬度，所以要自己換行才看得到後面'); dock('完成'); mode('home'); loose(); note('便條')
+    add('文字'); dock('完成'); mode('home'); got = items(); assert len(got) == 2 and not got[0].get('card') and not got[0].get('fill') and got[1]['card'], got
     T, N = page.locator('.text-item').nth(0).bounding_box(), page.locator('.text-item').nth(1).bounding_box()
     assert T['x'] >= 0 and T['x'] + T['width'] <= 390 and T['height'] > 45 and abs(T['x'] + T['width'] / 2 - 195) < 6, (T, N); apart(8); still()
     page.locator('.text-item').nth(0).tap(); mode('pick'); fits(); dock('顏色'); expect(page.locator('#sheet .sheet-label').first).to_have_text('文字'); page.locator('#sheet .m-swatch').nth(2).tap(); close_sheet(); assert items()[0]['color'] == '#dc2626'
@@ -108,10 +116,10 @@ with sync_playwright() as pw:
     for _ in range(9):
         if items()[0]['text'] == was and items()[0]['size'] == got[0]['size']: break
         page.locator('#topbar [aria-label="復原"]').tap()
-    count = len(items()); dock('新增便條'); dock('顏色'); page.locator('#sheet .m-swatch').nth(3).tap(); close_sheet(); mode('type'); page.keyboard.type('先選色'); dock('完成'); assert len(items()) == count + 1 and items()[-1]['text'] == '先選色', items()[-1]
+    count = len(items()); add('便條'); dock('顏色'); page.locator('#sheet .m-swatch').nth(3).tap(); close_sheet(); mode('type'); page.keyboard.type('先選色'); dock('完成'); assert len(items()) == count + 1 and items()[-1]['text'] == '先選色', items()[-1]
     page.locator('.text-item').last.tap(); dock('刪除'); assert len(items()) == count
     # iPhone：手指放開時按鈕就要動作，而且不讓瀏覽器做預設動作（會讓文字框失焦）；只執行一次
-    dock('新增便條'); page.keyboard.type('待辦測試')
+    add('便條'); page.keyboard.type('待辦測試')
     assert page.evaluate("""()=>{const b=document.querySelector('#dock [aria-label="待辦"]'),r=b.getBoundingClientRect(),t=new Touch({identifier:1,target:b,clientX:r.x+r.width/2,clientY:r.y+r.height/2});
       b.dispatchEvent(new TouchEvent('touchstart',{touches:[t],changedTouches:[t],bubbles:true,cancelable:true}));return !b.dispatchEvent(new TouchEvent('touchend',{touches:[],changedTouches:[t],bubbles:true,cancelable:true}))}""")
     dock('完成'); assert items()[-1]['text'] == '- [ ] 待辦測試', items()[-1]; page.locator('.text-item').last.tap(); dock('刪除'); mode('home')
@@ -128,7 +136,7 @@ with sync_playwright() as pw:
     print('PASS: plain text boxes line up like notes, and can become one')
 
     # 7. 手寫、更多、設定、選單都從下面出來
-    dock('手寫'); mode('draw'); fits(); touch('touchStart', (60, 560)); [touch('touchMove', (60 + 12 * k, 560 + 4 * k)) for k in range(1, 9)]; touch('touchEnd'); assert sum(i['type'] == 'stroke' for i in items()) == 1
+    add('手寫'); mode('draw'); fits(); touch('touchStart', (60, 560)); [touch('touchMove', (60 + 12 * k, 560 + 4 * k)) for k in range(1, 9)]; touch('touchEnd'); assert sum(i['type'] == 'stroke' for i in items()) == 1
     dock('筆'); expect(page.locator('#sheet')).to_contain_text('粗細'); page.locator('#sheet .m-swatch').nth(1).tap(); close_sheet(); dock('完成'); mode('home')
     dock('搜尋'); expect(page.locator('#find-input')).to_be_focused(); page.keyboard.press('Escape')
     page.locator('.m-more').tap(); expect(page.locator('#sheet')).not_to_contain_text('搜尋'); expect(page.locator('#sheet')).not_to_contain_text('分享'); page.locator('#sheet .sheet-row', has_text='設定').tap()

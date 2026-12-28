@@ -47,15 +47,18 @@ export function setupAi({ board, title, toast, showMenu, pasteContent, share }) 
     let ids = board.selectionHas(x, y) ? [...board.sel] : null;
     if (!ids && (board.tool === 'select' || board.tool === 'lasso')) {
       const hit = board.itemAt(x, y);
-      board.setSelection(hit ? [hit.id] : []);
-      if (hit) ids = [hit.id];
+      ids = hit ? board.pick(hit) : null;
+      board.setSelection(ids ?? []);
     }
-    const at = board.toWorld(x, y), edit = !board.readOnly;
+    const at = board.toWorld(x, y), edit = !board.readOnly, { units, whole, inside } = board.groupState();
     const groups = [
       ids ? [
         edit && { label: '剪下', hint: 'Ctrl+X', run: () => cut(ids) },
         { label: `複製（${ids.length} 個物件）`, hint: 'Ctrl+C', run: () => copy(ids) },
         edit && { label: '刪除', hint: 'Delete', danger: true, run: () => board.deleteSelected() },
+        edit && units > 1 && !whole && { label: '群組', run: () => board.groupSelected() },
+        edit && inside && { label: '移出這一組', run: () => board.leaveGroup() },
+        edit && whole && { label: '解散這一組', run: () => board.ungroup() },
       ] : [board.items.length && { label: '複製全部', run: () => copy(null) }],
       edit ? pasteEntries(await peekClipboard(), at) : [],
       [(ids || board.items.length) && { label: ids ? '匯出' : '匯出整頁', run: () => share(ids) }],

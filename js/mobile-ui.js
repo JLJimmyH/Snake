@@ -1,5 +1,5 @@
 // 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
-//   平常：手寫、文字、＋便條、圖片、搜尋
+//   平常：搜尋、新增（按一下＝再加一個上次的種類，按住或往上拖＝選便條、文字、手寫、圖片）
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
 //   打字：待辦、項目、標題、粗體、文字、顏色，貼在鍵盤上面
@@ -16,7 +16,11 @@ const ICONS = {
   eraser: '<path d="M7 21l-4.3-4.3a1 1 0 010-1.4l10-10a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4L11 21"/><path d="M22 21H7"/><path d="M5 11l9 9"/>',
   lasso: '<path d="M7 22a5 5 0 01-2-4"/><path d="M3.3 14A6.8 6.8 0 012 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 01-5-1"/><circle cx="5" cy="16" r="2"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 00-2.8 0L6 21"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
+  note: '<path d="M5 4h14a1 1 0 011 1v9l-6 6H5a1 1 0 01-1-1V5a1 1 0 011-1z"/><path d="M20 14h-5a1 1 0 00-1 1v5"/>',
+  up: '<path d="M7 14l5-5 5 5"/>',
+  group: '<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  ungroup: '<rect x="3.5" y="3.5" width="8.5" height="8.5" rx="1.5"/><rect x="12" y="12" width="8.5" height="8.5" rx="1.5" stroke-dasharray="2.6 2.4"/>',
+  leave: '<path d="M13 4H6a1 1 0 00-1 1v14a1 1 0 001 1h7"/><path d="M10 12h10M16.5 8.5L20 12l-3.5 3.5"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
   edit: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
@@ -44,7 +48,6 @@ const ICONS = {
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
 const LABELED = ['home', 'pick'];  // 這兩排的圖示下面有小字
-const SHORT = { 新增便條: '便條', 新增文字: '文字' };
 const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // actions：{ tool(name), brush(tool), setBrush(tool, key, value, live), image(), paste(), minimap(), find(), exportPage(), share()（沒有就不顯示）, settings(), toast(msg) }
@@ -68,6 +71,96 @@ export function setupMobile({ board, actions }) {
     return button;
   });
   $('#topbar').append(undo, redo, more);
+
+  // ---------- 新增 ----------
+  // 選單由下往上排，最靠近手指的是便條
+  const KINDS = {
+    note: ['便條', 'note', () => board.addNote({ fill: actions.noteColor() })],
+    text: ['文字', 'edit', () => board.addTextBox()],
+    draw: ['手寫', 'pen', () => actions.tool(lastBrush)],
+    image: ['圖片', 'image', () => actions.image()],
+  };
+  const HOLD = 500, PULL = 16;  // 按多久、往上拖多遠算是要選；一般人點一下也可能按到 350 毫秒
+  let kind = 'note';
+  try { const old = localStorage.getItem('snake-add'); if (Object.hasOwn(KINDS, old ?? '')) kind = old; } catch { /* ignore */ }
+  const menu = el('div'), menuScrim = el('div');
+  menu.id = 'add-menu'; menuScrim.id = 'add-scrim'; menu.hidden = menuScrim.hidden = true;
+  menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '新增');
+  menu.append(...Object.entries(KINDS).reverse().map(([name, [label, glyph]]) => {
+    const button = el('button');
+    button.dataset.kind = name; button.innerHTML = icon(glyph); button.append(el('span', '', label));
+    button.setAttribute('role', 'menuitemradio');
+    button.addEventListener('click', () => choose(name));
+    return button;
+  }));
+  // 按住開選單、放開時，瀏覽器會補一個 click 給遮罩：不是從遮罩按下去的不算
+  let armed = false;
+  menuScrim.addEventListener('pointerdown', () => { armed = true; });
+  menuScrim.addEventListener('click', () => { if (armed) closeMenu(); armed = false; });
+  $('#main').append(menuScrim, menu);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) closeMenu(); });
+
+  const hover = target => {
+    for (const button of menu.children) {
+      if (button === target && !button.classList.contains('over')) navigator.vibrate?.(6);
+      button.classList.toggle('over', button === target);
+    }
+  };
+  function openMenu() {
+    for (const button of menu.children) button.setAttribute('aria-checked', String(button.dataset.kind === kind));
+    hover(null);
+    menu.hidden = menuScrim.hidden = false;
+    const main = $('#main').getBoundingClientRect(), at = dock.querySelector('.dock-add').getBoundingClientRect();
+    menu.style.left = at.left + at.width / 2 - main.left + 'px';
+    menu.style.bottom = main.bottom - at.top + 14 + 'px';
+    dock.querySelector('.dock-more')?.setAttribute('aria-expanded', 'true');
+    navigator.vibrate?.(10);
+  }
+  function closeMenu() { menu.hidden = menuScrim.hidden = true; dock.querySelector('.dock-more')?.setAttribute('aria-expanded', 'false'); }
+  function choose(name) {
+    kind = name;
+    try { localStorage.setItem('snake-add', name); } catch { /* ignore */ }
+    closeMenu(); drawn = ''; update();
+    // iPhone 不准用拖曳打開相簿：按鈕已經換成圖片，再按一下就好
+    if (name === 'image' && navigator.userActivation?.isActive === false) { actions.toast('再按一下選圖片'); return; }
+    KINDS[name][2]();
+  }
+
+  // 大的按鈕：點一下＝新增上次的種類；按住或往上拖＝打開選單，手指滑到哪個放開就新增哪個。右邊的小箭頭也能打開
+  function addButtons() {
+    const [label, glyph] = KINDS[kind], add = el('button', 'dock-btn main dock-add'), more = el('button', 'dock-btn dock-more');
+    add.innerHTML = icon(glyph) + '<i class="add-plus"></i>'; add.append(el('span', 'dock-label', label));
+    add.setAttribute('aria-label', '新增' + label); add.title = '新增' + label;
+    more.innerHTML = icon('up'); more.setAttribute('aria-label', '選擇要新增什麼'); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => menu.hidden ? openMenu() : closeMenu());
+    let start = null, timer = 0, opened = false, target = null;
+    const open = () => { clearTimeout(timer); opened = true; openMenu(); };
+    const over = event => document.elementFromPoint(event.clientX, event.clientY)?.closest('#add-menu button') ?? null;
+    add.addEventListener('pointerdown', event => {
+      if (event.button) return;
+      start = event.clientY; opened = false;
+      try { add.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      timer = setTimeout(open, HOLD);
+    });
+    add.addEventListener('pointermove', event => {
+      if (start === null) return;
+      if (!opened && start - event.clientY > PULL) open();
+      if (opened) hover(over(event));
+    });
+    const end = event => {
+      clearTimeout(timer);
+      if (start === null) return;
+      start = null;
+      target = opened && event.type === 'pointerup' ? over(event) : null;  // 沒放在選項上：選單留著，可以再點
+      setTimeout(() => { opened = false; }, 400);  // 放開後緊接著的 click 不算
+      if (target && event.pointerType !== 'touch') choose(target.dataset.kind);
+    };
+    add.addEventListener('pointerup', end); add.addEventListener('pointercancel', end);
+    add.addEventListener('touchend', () => { const picked = target; target = null; if (picked) choose(picked.dataset.kind); });
+    add.addEventListener('contextmenu', event => event.preventDefault());
+    add.addEventListener('click', () => { if (!opened && menu.hidden) KINDS[kind][2](); });
+    return [add, more];
+  }
 
   let history = [false, false], drawn = '', lastBrush = 'pen';
 
@@ -96,11 +189,11 @@ export function setupMobile({ board, actions }) {
   sheet.addEventListener('pointermove', event => { if (drag !== null) sheet.style.transform = `translateY(${Math.max(0, event.clientY - drag)}px)`; });
   const drop = event => { if (drag === null) return; const far = event.clientY - drag > 60; drag = null; if (far) closeSheet(); else sheet.style.transform = ''; };
   sheet.addEventListener('pointerup', drop); sheet.addEventListener('pointercancel', drop);
-  // 打字中按工具列，鍵盤不要收起來。iPhone 手指按久一點，放開時會先讓文字框失焦，工具列跟著換掉，按鈕就沒反應；
-  // 所以打字中手指放開的當下就執行，不等 click
+  // 打字中按工具列，鍵盤不要收起來。iPhone 手指按久一點（0.35 秒）時 click 不可靠：文字框先失焦、工具列換掉，或根本沒有 click。
+  // 所以工具列的按鈕都在手指放開的當下執行，不等 click
   dock.addEventListener('pointerdown', event => { if (board.editing) event.preventDefault(); });
   let pressed = null;
-  dock.addEventListener('touchstart', event => { pressed = board.editing && event.touches.length === 1 ? { button: event.target.closest('button') } : null; }, { passive: true });
+  dock.addEventListener('touchstart', event => { pressed = event.touches.length === 1 ? { button: event.target.closest('button') } : null; }, { passive: true });
   dock.addEventListener('touchcancel', () => { pressed = null; });
   dock.addEventListener('touchend', event => {
     if (!pressed) return;
@@ -208,7 +301,7 @@ export function setupMobile({ board, actions }) {
     const run = kind => () => board.alignSelected(kind);
     openSheet('對齊', rows([
       { name: 'align', label: '靠左', run: run('left') }, { name: 'align', label: '水平置中', run: run('hcenter') }, { name: 'align', label: '靠上', run: run('top') },
-      ...(board.sel.size >= 3 ? [{ name: 'align', label: '垂直等距', run: run('vdist') }, { name: 'align', label: '水平等距', run: run('hdist') }] : []),
+      ...(board.groupState().units >= 3 ? [{ name: 'align', label: '垂直等距', run: run('vdist') }, { name: 'align', label: '水平等距', run: run('hdist') }] : []),
     ]));
   }
   function openMore() {
@@ -237,26 +330,28 @@ export function setupMobile({ board, actions }) {
       return ['type', [
         ['check', '待辦', () => board.togglePrefix('- [ ] ')], ['list', '項目', () => board.togglePrefix('- ')], ['heading', '標題', () => board.togglePrefix('# ')],
         ['bold', '粗體', () => board.toggleMark('bold')], ['text', '文字', pauseTyping(openTextStyle)], ['', '顏色', pauseTyping(openNoteColor), { color: swatch(format) }],
-        ['done', '完成', () => { board.commitText(); board.setSelection([]); }, { main: true }],
+        ['done', '完成', () => { board.quietUntil = performance.now() + 600; board.commitText(); board.setSelection([]); }, { main: true }],
       ]];
     }
     const drawing = ['pen', 'hl', 'eraser', 'lasso'].includes(board.tool);
     if (board.sel.size && (board.tool === 'select' || board.tool === 'lasso')) {
-      const types = board.selectedTypes(), one = board.sel.size === 1, only = one && board._item([...board.sel][0]), format = board.textFormat();
+      const { units, whole, inside } = board.groupState(), types = board.selectedTypes(), one = units === 1, only = board.sel.size === 1 && board._item([...board.sel][0]), format = board.textFormat();
+      const leave = inside ? [['leave', '移出', () => board.leaveGroup()]] : [], join = units > 1 ? [['group', '群組', () => board.groupSelected()]] : [];
       const copy = ['copy', '複製', () => board.duplicateSelected()], trash = ['trash', '刪除', () => board.deleteSelected(), { danger: true }];
       const close = ['done', '完成', () => { board.setSelection([]); if (board.tool === 'lasso') actions.tool('select'); }, { main: true }];
-      if (one && only?.type === 'text') return ['pick', [
+      if (whole) return ['pick', [['align', '對齊', openAlign], ['ungroup', '解散', () => board.ungroup()], copy, ['trash', '刪除整組', () => board.deleteSelected(), { danger: true }], close]];
+      if (only && only.type === 'text') return ['pick', [
         ['edit', '編輯', () => board._focusText(only.id)], ['', '顏色', openNoteColor, { color: swatch(format) }],
         ...(only.card ? [[only.w > (NOTE.half + NOTE.full) / 2 ? 'half' : 'full', only.w > (NOTE.half + NOTE.full) / 2 ? '半寬' : '全寬', () => { board.setNoteWidth(only.w > (NOTE.half + NOTE.full) / 2 ? NOTE.half : NOTE.full); update(); }]]
           : [['full', '變便條', () => { board.toNote(NOTE_COLORS[0]); update(); }]]),
-        ['text', '文字', openTextStyle], copy, trash, close,
+        ['text', '文字', openTextStyle], ...leave, copy, trash, close,
       ]];
-      if (types.size === 1 && types.has('image')) return ['pick', [['rotate', '旋轉', () => board.rotateImages(90)], ...(one ? [['crop', '裁切', () => board.cropping ? board.endCrop() : board.startCrop(), { on: !!board.cropping }]] : []), copy, trash, close]];
+      if (types.size === 1 && types.has('image')) return ['pick', [['rotate', '旋轉', () => board.rotateImages(90)], ...(one ? [['crop', '裁切', () => board.cropping ? board.endCrop() : board.startCrop(), { on: !!board.cropping }]] : join), ...leave, copy, trash, close]];
       if (types.size === 1 && types.has('stroke')) {
         const tool = board.strokeTargets('pen').length ? 'pen' : 'hl';
-        return ['pick', [['', '顏色', () => openBrush(tool), { color: actions.brush(tool).color }], ...(one ? [] : [['align', '對齊', openAlign]]), copy, trash, close]];
+        return ['pick', [['', '顏色', () => openBrush(tool), { color: actions.brush(tool).color }], ...(one ? leave : [['align', '對齊', openAlign], ...join]), copy, trash, close]];
       }
-      return ['pick', [['align', '對齊', openAlign], ...(types.has('text') ? [['', '顏色', openNoteColor, { color: swatch(format) }]] : []), copy, trash, close]];
+      return ['pick', [['align', '對齊', openAlign], ...join, ...(types.has('text') ? [['', '顏色', openNoteColor, { color: swatch(format) }]] : []), copy, trash, close]];
     }
     if (drawing) {
       lastBrush = board.tool === 'hl' ? 'hl' : board.tool === 'pen' ? 'pen' : lastBrush;
@@ -268,11 +363,7 @@ export function setupMobile({ board, actions }) {
         options, ['done', '完成', () => actions.tool('select'), { main: true }],
       ]];
     }
-    return ['home', [
-      ['pen', '手寫', () => actions.tool(lastBrush)], ['edit', '新增文字', () => board.addTextBox()],
-      ['plus', '新增便條', () => board.addNote({ fill: actions.noteColor() }), { main: true }],
-      ['image', '圖片', actions.image], ['search', '搜尋', actions.find],
-    ]];
+    return ['home', [['search', '搜尋', actions.find], ['add', kind]]];
   }
 
   function update() {
@@ -285,13 +376,15 @@ export function setupMobile({ board, actions }) {
     const key = mode + JSON.stringify(items.map(([name, label, , options]) => [name, label, options]));
     if (key === drawn) return;
     drawn = key;
+    if (mode !== 'home') closeMenu();
     dock.dataset.mode = mode;
     document.body.dataset.dock = mode;
-    dock.replaceChildren(...items.map(([name, label, run, { on, disabled, color, main, danger } = {}]) => {
+    dock.replaceChildren(...items.flatMap(([name, label, run, { on, disabled, color, main, danger } = {}]) => {
+      if (name === 'add') return addButtons();
       const button = el('button', 'dock-btn' + (main ? ' main' : '') + (danger ? ' danger' : ''));
       button.innerHTML = name ? icon(name) : '<i class="dock-color"></i>';
       if (color) button.firstElementChild.style.background = color;
-      if (LABELED.includes(mode)) button.append(el('span', 'dock-label', SHORT[label] ?? label));
+      if (LABELED.includes(mode)) button.append(el('span', 'dock-label', label));
       button.setAttribute('aria-label', label); button.title = label;
       if (on !== undefined) button.setAttribute('aria-pressed', String(on));
       button.disabled = !!disabled;

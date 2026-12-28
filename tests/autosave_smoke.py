@@ -54,7 +54,7 @@ with sync_playwright() as pw:
     context, one = start(); two = tab(context)
     edit(two); two.keyboard.type('第二頁打的'); dock(two, '完成'); expect(one.locator('.text-item[data-id=a]')).to_contain_text('第二頁打的'); expect(top(one, '復原')).to_be_disabled()
     one.evaluate("document.querySelector('#btn-fit').click()"); one.wait_for_timeout(1000); assert has(one, '第二頁打的')
-    edit(one); one.keyboard.type('一'); one.wait_for_timeout(700); dock(two, '新增便條'); two.keyboard.type('新便條'); two.wait_for_timeout(700); one.keyboard.type('繼續打'); one.wait_for_timeout(1300)
+    edit(one); one.keyboard.type('一'); one.wait_for_timeout(700); two.locator('.dock-add').tap(); two.keyboard.type('新便條'); two.wait_for_timeout(700); one.keyboard.type('繼續打'); one.wait_for_timeout(1300)
     assert has(one, '一繼續打') and has(one, '新便條'), one.evaluate(TEXTS); dock(one, '完成'); expect(one.locator('.text-item', has_text='新便條')).to_have_count(1)
     dock(two, '完成'); two.wait_for_timeout(1500); edit(one); edit(two); one.keyboard.type('甲'); two.keyboard.type('乙'); one.wait_for_timeout(1500); dock(one, '完成'); dock(two, '完成'); one.wait_for_timeout(1800)
     texts = one.evaluate(TEXTS); assert sum('甲' in t for t in texts) == 1 and sum('乙' in t for t in texts) == 1, texts

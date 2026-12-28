@@ -581,6 +581,15 @@ svg.ink path.lasso { fill: color-mix(in srgb, var(--accent) 6%, transparent); st
   pointer-events: none;
 }
 
+.sel-box[data-group] { border-radius: calc(16px * var(--inv, 1)); }
+/* 一組的淡外框 */
+.group-box {
+  position: absolute;
+  border: calc(1.5px * var(--inv, 1)) solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: calc(20px * var(--inv, 1));
+  pointer-events: none;
+}
+
 #viewport[data-tool="select"] .item.selected { cursor: move; }
 
 /* 裁切：顯示整張原圖，範圍外變暗；框和把手不會被圖片範圍切掉 */
@@ -1228,7 +1237,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 #viewport[data-editing] .sel-box[data-cards] { border-color: transparent; }
 
 /* ---------- 手機版面（js/mobile-ui.js）---------- */
-#dock, #sheet, #sheet-scrim, .m-more, .m-step, .m-zoom { display: none; }
+#dock, #sheet, #sheet-scrim, #add-menu, #add-scrim, .m-more, .m-step, .m-zoom { display: none; }
 @media (max-width: 767px) {
   :root { --canvas-auto: #f5f5f7; --dock-bg: color-mix(in srgb, var(--surface) 92%, transparent); --ink-fill: #1c1c1e; --on-ink: #fff; --dock-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 8px 28px -6px rgba(0, 0, 0, .22); --safe-b: env(safe-area-inset-bottom, 0px);
     --glass: color-mix(in srgb, var(--surface) 70%, transparent); --glass-danger: #b3141c; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 .5px rgba(255, 255, 255, .6), 0 0 0 .5px rgba(0, 0, 0, .14), 0 10px 30px -8px rgba(0, 0, 0, .28); }
@@ -1275,7 +1284,18 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #dock[data-mode=pick] .dock-color { width: 22px; height: 22px; }
   #dock[data-mode=home] { gap: 4px; padding: 6px 10px; border-radius: 30px; }
   #dock[data-mode=home] .dock-btn { flex-basis: 54px; width: 54px; }
-  #dock[data-mode=home] .dock-btn.main { flex-basis: 64px; width: 64px; margin: 0 3px; border-radius: 22px; }
+  #dock[data-mode=home] .dock-btn.main { position: relative; flex-basis: 84px; width: 84px; margin: 0 0 0 4px; border-radius: 22px; touch-action: none; }
+  #dock[data-mode=home] .dock-more { flex-basis: 44px; width: 44px; }
+  /* 圖示右上角的小加號：按下去是「新增」這一種 */
+  .add-plus { position: absolute; left: calc(50% + 12px); top: 8px; width: 9px; height: 9px; background: linear-gradient(currentColor, currentColor) center / 9px 1.8px no-repeat, linear-gradient(currentColor, currentColor) center / 1.8px 9px no-repeat; }
+
+  #add-scrim:not([hidden]) { display: block; position: absolute; z-index: 13; inset: 0; }
+  #add-menu:not([hidden]) { display: grid; gap: 2px; position: absolute; z-index: 14; padding: 6px; border-radius: 24px; background: var(--surface); box-shadow: var(--dock-shadow); transform: translateX(-50%); animation: add-menu .14s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #add-menu button { display: flex; align-items: center; gap: 12px; width: 148px; height: 50px; padding: 0 18px; border-radius: 18px; font-size: 16px; color: var(--text); }
+  #add-menu button[aria-checked=true] { background: var(--hover); font-weight: 650; }
+  #add-menu button.over { background: var(--ink-fill); color: var(--on-ink); }
+  #add-menu svg.i { width: 22px; height: 22px; stroke-width: 1.8; }
+  @keyframes add-menu { from { opacity: 0; transform: translate(-50%, 10px) scale(.96); } }
   #dock[data-mode=pick] .dock-btn.main .dock-label { display: none; }
   #dock[data-mode=pick] .dock-btn.main { border-radius: 25px; }
   /* 打字時貼著鍵盤，整條寬 */
@@ -1361,6 +1381,6 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 /* 手機設定了「減少透明度」就用實心 */
 @media (max-width: 767px) and (prefers-reduced-transparency: reduce) { #dock { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } }
-@media (prefers-reduced-motion: reduce) { #sheet, #menu, dialog, #appearance-panel { animation: none !important; } .dock-btn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #sheet, #add-menu, #menu, dialog, #appearance-panel { animation: none !important; } .dock-btn { transition: none; } }
 
 .pg-icon svg.i { display: block; width: 16px; height: 16px; margin: 0 auto; color: var(--muted); stroke-width: 1.8; }
