@@ -1,7 +1,9 @@
 // 同步到本機檔案（File System Access API，只有電腦版 Chrome／Edge）：一本筆記本對應一個 zip，
 // 有變更停手 DELAY 後整本覆寫。檔案控制代碼存在 IndexedDB meta 'localFile:<筆記本 id>'；
-// 筆記本紀錄的 local = { fileName, lastModified（上次寫入或讀取時檔案的時間）, savedChanges, at（上次同步時間）, base（那時檔案內容的快照）}
+// 筆記本紀錄的 local = { fileName, lastModified（上次寫入或讀取時檔案的時間）, savedChanges, at（上次同步時間）, base（那時檔案內容的快照）,
+// past（以前同步過的版本，見 notebook-core 的 remember）}
 import { db } from './db.js';
+import { remember } from './notebook-core.js';
 
 export const localSupported = typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
 const DELAY = 5000;
@@ -71,7 +73,7 @@ export function createLocalSync({ current, flush, pack, load, onState }) {
         await writer.write(blob);
         await writer.close();
         const { lastModified } = await handle.getFile();
-        await db.update('notebooks', id, latest => latest?.local && { ...latest, local: { ...latest.local, savedChanges: changes, lastModified, base, at: Date.now() } });
+        await db.update('notebooks', id, latest => latest?.local && { ...latest, local: { ...latest.local, savedChanges: changes, lastModified, base, at: Date.now(), past: remember(latest.local.past, base) } });
         set(id, 'idle');
         if (localDirty(await db.get('notebooks', id))) schedule();
       });

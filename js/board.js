@@ -1520,6 +1520,7 @@ export class Board {
     this.downAt = performance.now();
     this.downType = e.pointerType;
     this.noFocusUntil = 0;
+    if (!this.pointers.size) this.downEditing = !!this.editing;
     if (e.pointerType === 'mouse' && e.button !== 0) {
       if (e.button === 1 && !this.action) {
         e.preventDefault();
@@ -1735,8 +1736,8 @@ export class Board {
     if (!a) return;
     if (a.kind === 'gesture') {
       if (this._touches().length < 2) {
-        // 兩指點一下（沒有移動、很快放開）
-        if (this.touchEdit && performance.now() - a.t0 < 260 && Math.abs(this.view.s / a.v0.s - 1) < .02 && Math.hypot(this.view.x - a.v0.x, this.view.y - a.v0.y) < 10) {
+        // 兩指點一下（沒有移動、很快放開）。按下時正在打字的不算：一次復原會把這次打的字整段拿掉
+        if (this.touchEdit && !this.downEditing && performance.now() - a.t0 < 260 && Math.abs(this.view.s / a.v0.s - 1) < .02 && Math.hypot(this.view.x - a.v0.x, this.view.y - a.v0.y) < 10) {
           this.setView(a.v0.x, a.v0.y, a.v0.s);
           this.cb.onTwoFingerTap?.();
         }
@@ -2573,6 +2574,12 @@ export class Board {
     this.redoStack.length = 0;
     this._history();
     this.cb.onChange?.();
+  }
+
+  clearHistory() {
+    this.undoStack = [];
+    this.redoStack = [];
+    this._history();
   }
 
   _history() {

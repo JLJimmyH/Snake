@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync } from '../js/vendor/fflate.js';
-import { packNotebook, unpackNotebook, readZip, validateNotebook, renumber, fileName, nameFromFile, FORMAT, toFile, fromFile, snapshot, sameSnapshot, mergeNotebook } from '../js/notebook-core.js';
+import { packNotebook, unpackNotebook, readZip, validateNotebook, renumber, fileName, nameFromFile, FORMAT, toFile, fromFile, snapshot, sameSnapshot, mergeNotebook, fingerprint, remember } from '../js/notebook-core.js';
 
 const png = new Blob([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], { type: 'image/png' });
 const local = () => ({
@@ -200,4 +200,10 @@ test('merge takes the renamed notebook name and unions images', () => {
   const { content } = mergeNotebook(snapshot(base), local, remote, fresh);
   assert.equal(content.name, '新名字');
   assert.ok(content.blobs.has('x'));
+});
+
+test('remember keeps past versions so an old file can be recognised', () => {
+  const snap = title => snapshot({ name: 'n', pages: [{ id: 'p', title, order: 0 }], docs: [] });
+  let past; for (const title of ['a', 'b', 'c', 'b']) past = remember(past, snap(title));
+  assert.deepEqual(past, ['a', 'c', 'b'].map(title => fingerprint(snap(title))));
 });

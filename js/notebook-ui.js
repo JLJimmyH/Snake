@@ -1,5 +1,5 @@
 import { db, uid, newNotebook, readNotebook, addNotebook, replaceNotebook, deleteNotebook, pagesOf } from './db.js';
-import { packNotebook, unpackNotebook, readZip, toFile, fromFile, snapshot, sameSnapshot, mergeNotebook, cleanName, fileName, nameFromFile } from './notebook-core.js';
+import { packNotebook, unpackNotebook, readZip, toFile, fromFile, snapshot, sameSnapshot, fingerprint, remember, mergeNotebook, cleanName, fileName, nameFromFile } from './notebook-core.js';
 import { CLOUD, get, send } from './cloud-api.js';
 import { setupShare } from './share-ui.js';
 import { setupLibrary } from './library.js';
@@ -32,6 +32,7 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
   let me = null;       // { email, member }
   let items = null, listed = 0, listMessage = '';
   let share = null;
+  let failed = false;  // 存不進這台裝置（main.js 的 saveFailed）
 
   const local = createLocalSync({ current, flush: persist, pack: packFile, load: loadLocal, onState: () => render() });
   const drive = CLOUD ? null : setupDriveSave({
@@ -89,7 +90,8 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
 
   // 頂列唯一的同步狀態：平常只有一朵雲；只在這台、離線、要處理時才有字
   function renderPill(nb) {
-    const [label, text, tone] = nb.cloud ? cloudState(nb)
+    const [label, text, tone] = failed ? ['沒有存進這台裝置', '沒存到', 'warn']
+      : nb.cloud ? cloudState(nb)
       : trouble(nb) ? ['本機檔案需要處理', '需要處理', 'warn']
       : drive && nb.drive ? (driveDirty(nb) ? ['有變更還沒存到 Drive', '未儲存', 'local'] : ['已存到 Drive', '', 'ok'])
       : !nb.local ? ['只在這台', '只在這台', 'local']
@@ -345,7 +347,10 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
   // 回傳 'loaded'（檔案就是合併結果）、'write'（合併結果要寫回檔案）、'busy' 或 'conflict'
   async function loadLocal(nb, file, takeTheirs = false) {
     const theirs = await readZip(file);
-    const base = snapshot(theirs), mark = { lastModified: file.lastModified, base, at: Date.now() };
+    const base = snapshot(theirs), print = fingerprint(base), past = nb.local.past ?? [];
+    // 檔案變回以前存過的舊版（例如雲端硬碟放回舊檔）：不自動蓋掉這台的新內容，讓使用者選
+    if (!takeTheirs && past.includes(print) && nb.local.base && print !== fingerprint(nb.local.base)) return 'conflict';
+    const mark = { lastModified: file.lastModified, base, at: Date.now(), past: remember(past, base) };
     const result = await mergeFile(nb.id, theirs, nb.local.base, takeTheirs);
     if (typeof result === 'string') return result;
     const clean = sameSnapshot(snapshot(result.content), base);
@@ -615,5 +620,5 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
     if (shown?.local) local.schedule();
   }
 
-  return { render, changed, cloudReady, startCloud, renderPeople, peopleOn, renamed, showLibrary: () => { library.render(); readList(); } };
+  return { render, changed, saveFailed: value => { failed = value; render(); }, cloudReady, startCloud, renderPeople, peopleOn, renamed, showLibrary: () => { library.render(); readList(); } };
 }

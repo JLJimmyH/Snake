@@ -13,6 +13,7 @@ import { setupMobile } from './mobile-ui.js';
 import { htmlToMarkdown, htmlToText, fenceCode } from './markdown.js';
 import { BUILD } from './build.js';
 import { CLOUD } from './cloud-api.js';
+import { mergeItems } from './tabs.js';
 
 // index.html 跟 JS 不是同一版（瀏覽器快取了舊的 index.html，見 scripts/stamp.mjs）：
 // 重新抓 index.html 再重新整理，每一版只試一次；在任何用到畫面元素的程式之前檢查
@@ -77,45 +78,122 @@ try {
 // ---------- 儲存 ----------
 function setSaveState(t) { $('#save-state').textContent = t; }
 
+const SAVE_AFTER = 500, SAVE_EVERY = 1000, RETRY = 3000;
+let dirtySince = 0;       // 最早一個還沒存的變更；一直打字不停也每 SAVE_EVERY 存一次
+let saving = Promise.resolve();
+let failed = false;
+// 這一頁上次跟資料庫一致時的內容。資料庫裡的 rev 不一樣＝別的分頁存過，要合併，不能直接蓋掉
+let synced = { rev: undefined, items: [] };
+let behind = false;       // 別的分頁存過，畫布還沒換上
+const copyItems = items => items.map(item => ({ ...item }));
+
 function scheduleSave() {
   if (!current) return;
   setSaveState('編輯中…');
+  dirtySince ||= performance.now();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 500);
+  saveTimer = setTimeout(autoSave, Math.max(0, Math.min(SAVE_AFTER, dirtySince + SAVE_EVERY - performance.now())));
 }
 
-async function saveNow() {
+const autoSave = () => saveNow().catch(() => {});  // 失敗的提示在 saveFailed
+
+// leaving：正在離開網頁，來不及先讀再寫，直接寫
+function saveNow({ leaving = false } = {}) {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (!current) return;
-  await db.put('docs', { pageId: current, items: board.items, view: board.view });
-  setSaveState('已儲存');
-  // 只移動畫面不算變更；有改內容才標記「尚未存到 Drive」
-  if (contentChanged) {
-    contentChanged = false;
-    await markChanged();
-  }
+  dirtySince = 0;
+  if (!current) return saving;
+  const job = { page: current, items: copyItems(board.items), view: { ...board.view }, changed: contentChanged };
+  contentChanged = false;
+  const result = leaving && !behind && !cloud?.active ? writePage(job, true) : saving.then(() => writePage(job));
+  saving = result.catch(() => {});
+  return result;
 }
+
+async function writePage({ page, items, view, changed }, leaving = false) {
+  const rev = uid();
+  try {
+    if (cloud?.active) await db.put('docs', { pageId: page, items, view });
+    // 只移動畫面：不碰內容，這個分頁的內容可能是舊的
+    else if (!changed) await db.update('docs', page, doc => doc ? { ...doc, view } : { pageId: page, items, view });
+    // pending：筆記本還沒記成有變更，下次打開這一頁時補記（見 openPage）
+    else if (leaving) {
+      await db.put('docs', { pageId: page, items, view, rev, pending: true });
+      if (page === current) synced = { rev, items };
+    } else {
+      let merged = null;
+      await db.update('docs', page, doc => {
+        merged = doc && page === current && doc.rev !== synced.rev ? mergeItems(synced.items, items, doc.items, uid) : null;
+        return { pageId: page, items: merged?.items ?? items, view, rev };
+      });
+      if (page === current) {
+        behind = !!merged && JSON.stringify(merged.items) !== JSON.stringify(items);
+        synced = { rev: behind ? null : rev, items };
+        if (behind) catchUp();
+        if (merged?.copies) toast('這個文字框在別的分頁也改過，兩份都留著');
+      }
+    }
+  } catch (error) {
+    if (page === current) { contentChanged ||= changed; saveFailed(error); }
+    throw error;
+  }
+  if (failed) { failed = false; notebooks?.saveFailed(false); }
+  setSaveState('已儲存');
+  // 有改內容才標記「尚未存到 Drive」
+  if (changed) await markChanged();
+}
+
+// 存不進去：講清楚，過一下再試；字還在畫面上
+function saveFailed(error) {
+  console.error(error);
+  setSaveState('沒有存到');
+  if (!failed) toast(`沒有存進這台裝置（${error?.name === 'QuotaExceededError' ? '空間不足' : error?.message || '未知的錯誤'}），請先複製文字`);
+  failed = true;
+  notebooks?.saveFailed(true);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(autoSave, RETRY);
+}
+
+// 別的分頁改了這本筆記本：等使用者停下來，再換上新的內容
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('snake-note') : null;
+let catchUpTimer = null;
+function catchUp(delay = 150) {
+  behind = true;
+  clearTimeout(catchUpTimer);
+  catchUpTimer = setTimeout(() => {
+    if (!notebookId || cloud?.active) return;
+    if (!idle()) { catchUp(1000); return; }
+    refreshNotebook(notebookId).then(() => notebooks?.render()).catch(console.error);
+  }, delay);
+}
+tabs?.addEventListener('message', event => { if (event.data?.notebook === notebookId && !cloud?.active) catchUp(); });
+// 放在背景的分頁可能收不到通知：切回來時自己比對
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !current || cloud?.active) return;
+  const page = current, doc = await db.get('docs', page);
+  if (doc && page === current && doc.rev !== synced.rev) catchUp(0);
+});
 
 async function markChanged() {
   if (!notebookId) return;
   await db.update('notebooks', notebookId, nb => nb && { ...nb, changes: nb.changes + 1 });
+  tabs?.postMessage({ notebook: notebookId });
   await cloud?.treeChanged();
   notebooks?.changed();
 }
 
-async function flush() {
+async function flush(options) {
   board.commitText();
-  await persist();
+  await persist(options);
 }
 
 // 存進 IndexedDB 但不結束正在編輯的文字框（背景自動同步用）
-async function persist() {
-  if (saveTimer) await saveNow();
+async function persist(options) {
+  await (saveTimer ? saveNow(options) : saving);
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
-window.addEventListener('pagehide', () => { flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush().catch(() => {}); });
+window.addEventListener('pagehide', () => { flush({ leaving: true }).catch(() => {}); });
 
 // ---------- 頁面資料 ----------
 const byId = id => pages.find(p => p.id === id);
@@ -186,8 +264,15 @@ async function openPage(id) {
   await cloud?.leavePage();
   current = id;
   $('#page-title').readOnly = readOnly;
-  board.load(await db.get('docs', id));
+  const doc = await db.get('docs', id);
+  board.load(doc);
+  synced = { rev: doc?.rev, items: copyItems(board.items) };
+  behind = false;
   setSaveState('');
+  if (doc?.pending) {
+    await markChanged();
+    await db.update('docs', id, latest => { if (!latest) return undefined; const { pending, ...rest } = latest; return rest; });
+  }
   await cloud?.openPage(id);
   if (readOnly) board.setReadOnly(true);
   db.update('notebooks', notebookId, nb => nb && { ...nb, lastPage: id });
@@ -1004,8 +1089,15 @@ async function refreshNotebook(id) {
   if (!current) { renderTree(); return; }
   if (!byId(current)) { await reloadNotebook(id); return; }
   // 雲端筆記本的內容由 js/cloud.js 直接換到畫布上，這裡只管檔案同步帶來的
-  const items = (await db.get('docs', current))?.items ?? [];
-  if (!cloud?.active && JSON.stringify(items) !== JSON.stringify(board.items)) board.applyRemote(items);
+  if (!cloud?.active) {
+    const page = current, doc = await db.get('docs', page), items = doc?.items ?? [];
+    if (page !== current) return;
+    if (!idle()) { catchUp(1000); return; }  // 讀的時候又開始畫或打字
+    // 舊的復原紀錄會把別處加的內容拿掉，一起清掉
+    if (JSON.stringify(items) !== JSON.stringify(board.items)) { board.applyRemote(items); board.clearHistory(); }
+    synced = { rev: doc?.rev, items: copyItems(items) };
+    behind = false;
+  }
   renderTree();
   renderHeader();
 }

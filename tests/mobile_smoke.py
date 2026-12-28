@@ -87,7 +87,7 @@ with sync_playwright() as pw:
     at = {'x': 150, 'y': 26}; page.locator('.text-item.card').nth(1).tap(position=at); page.locator('.text-item.card').nth(1).tap(position=at); mode('type'); dock('待辦'); dock('完成'); assert cards()[1]['text'] == '短的加字X', cards()[1]
     # 打字變長：下面的便條往下讓，復原時一起回來
     placed = cards(); page.locator('.text-item.card').nth(1).tap(position=at); page.locator('.text-item.card').nth(1).tap(position=at); mode('type'); page.keyboard.press('End'); page.keyboard.type('\n二\n三\n四\n五\n六'); dock('完成'); page.wait_for_timeout(100)
-    assert not overlap(), overlap(); assert cards() != placed; dock('復原'); assert cards() == placed
+    assert not overlap(), overlap(); assert cards() != placed; page.locator('#topbar [aria-label="復原"]').tap(); assert cards() == placed
     print('PASS: tap to select, tap again to edit; colour, width and to-do from the dock')
 
     # 6. 沒有底色的文字框：自己找空位、不超出畫面；選到可以改字色、變便條；沒打字不留空的
@@ -107,7 +107,8 @@ with sync_playwright() as pw:
     # 7. 手寫、更多、設定、選單都從下面出來
     dock('手寫'); mode('draw'); fits(); touch('touchStart', (60, 560)); [touch('touchMove', (60 + 12 * k, 560 + 4 * k)) for k in range(1, 9)]; touch('touchEnd'); assert sum(i['type'] == 'stroke' for i in items()) == 1
     dock('筆'); expect(page.locator('#sheet')).to_contain_text('粗細'); page.locator('#sheet .m-swatch').nth(1).tap(); close_sheet(); dock('完成'); mode('home')
-    page.locator('.m-more').tap(); expect(page.locator('#sheet')).to_contain_text('搜尋'); expect(page.locator('#sheet')).not_to_contain_text('分享'); page.locator('#sheet .sheet-row', has_text='設定').tap()
+    dock('搜尋'); expect(page.locator('#find-input')).to_be_focused(); page.keyboard.press('Escape')
+    page.locator('.m-more').tap(); expect(page.locator('#sheet')).not_to_contain_text('搜尋'); expect(page.locator('#sheet')).not_to_contain_text('分享'); page.locator('#sheet .sheet-row', has_text='設定').tap()
     page.wait_for_timeout(350); panel = page.locator('#appearance-panel').bounding_box(); assert panel['x'] == 0 and panel['width'] == 390 and abs(panel['y'] + panel['height'] - 844) < 2, panel
     page.locator('#page-title').tap(position={'x': 5, 'y': 5}, force=True); page.wait_for_timeout(100)
     print('PASS: drawing, the more menu and settings work from the bottom')

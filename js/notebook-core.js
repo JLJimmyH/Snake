@@ -244,6 +244,10 @@ export function sameSnapshot(a, b) {
   return keys.length === Object.keys(b.pages).length && keys.every(id => b.pages[id]?.[0] === a.pages[id][0] && b.pages[id][1] === a.pages[id][1]);
 }
 
+// 快照的指紋；past：最近同步過的版本，用來認出檔案變回舊版
+export const fingerprint = snap => hash(canon(snap));
+export const remember = (past = [], snap) => [...past.filter(print => print !== fingerprint(snap)), fingerprint(snap)].slice(-50);
+
 // 三方合併（都是檔案 ID）。base：上次同步時的快照；local／remote：兩邊現在的內容。
 // 以頁為單位：只有一邊改過就用那一邊；兩邊都改了同一頁的內容，保留這台的，另一邊的另存成一頁「衝突副本」。
 // 一邊刪除、另一邊沒改就刪；另一邊有改就保留。回傳 { content, conflicts }。

@@ -1228,7 +1228,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 #viewport[data-editing] .sel-box[data-cards] { border-color: transparent; }
 
 /* ---------- 手機版面（js/mobile-ui.js）---------- */
-#dock, #sheet, #sheet-scrim, .m-more, .m-zoom { display: none; }
+#dock, #sheet, #sheet-scrim, .m-more, .m-step, .m-zoom { display: none; }
 @media (max-width: 767px) {
   :root { --canvas-auto: #f5f5f7; --dock-bg: color-mix(in srgb, var(--surface) 92%, transparent); --ink-fill: #1c1c1e; --on-ink: #fff; --dock-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 8px 28px -6px rgba(0, 0, 0, .22); --safe-b: env(safe-area-inset-bottom, 0px);
     --glass: color-mix(in srgb, var(--surface) 70%, transparent); --glass-danger: #b3141c; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 .5px rgba(255, 255, 255, .6), 0 0 0 .5px rgba(0, 0, 0, .14), 0 10px 30px -8px rgba(0, 0, 0, .28); }
@@ -1238,13 +1238,15 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   :root[data-theme=dark] { --ink-fill: #f2f2f7; --on-ink: #1c1c1e; --dock-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 28px -6px rgba(0, 0, 0, .6);
     --glass: color-mix(in srgb, var(--surface) 78%, transparent); --glass-danger: #ffb4ab; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 .5px rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .4), 0 10px 30px -8px rgba(0, 0, 0, .6); }
 
-  /* 上面只留：選單、標題、同步狀態、更多。底色跟畫布一樣，看起來是同一張紙 */
+  /* 上面只留：選單、標題、同步狀態、復原、重做、更多。底色跟畫布一樣，看起來是同一張紙 */
   #main { background: var(--board); }
   #toolbar { display: none; }
   #topbar { flex-wrap: nowrap; min-height: 0; height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 6px 0; gap: 2px; border: 0; background: var(--board); color: var(--ink); }
   #topbar .icon-btn { width: 44px; height: 44px; border-radius: 14px; }
   #topbar :is(#find-button, #export-button, #share-button, #btn-shortcuts, #btn-appearance) { display: none; }
-  .m-more { display: grid; }
+  .m-more, .m-step:not([hidden]) { display: grid; }
+  #topbar .m-step { width: 40px; }
+  .m-step:disabled { opacity: .28; }
   #crumbs { display: none; }
   #page-title { font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: inherit; }
   .sync-pill { height: 36px; border-radius: 12px; }

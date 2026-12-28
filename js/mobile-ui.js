@@ -1,8 +1,9 @@
 // 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
-//   平常：手寫、文字、＋便條、圖片、復原
+//   平常：手寫、文字、＋便條、圖片、搜尋
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
 //   打字：待辦、項目、標題、粗體、顏色，貼在鍵盤上面
+// 復原、重做固定在最上面，不放底部：打字的「完成」跟平常的最右邊是同一個位置，放在那裡會誤按、整段字不見。
 // 電腦版的 #toolbar 在手機上藏起來；這裡只負責畫面，動作都交給 board 與 main.js（actions）。
 import { NOTE, NOTE_COLORS } from './board.js';
 
@@ -59,7 +60,14 @@ export function setupMobile({ board, actions }) {
   const more = el('button', 'icon-btn m-more');
   more.innerHTML = icon('more'); more.setAttribute('aria-label', '更多');
   more.addEventListener('click', openMore);
-  $('#topbar').append(more);
+  // 打字中不能按：一次復原會把這次打的字整段拿掉
+  const [undo, redo] = [['undo', '復原', () => board.undo()], ['redo', '重做', () => board.redo()]].map(([name, label, run]) => {
+    const button = el('button', 'icon-btn m-step');
+    button.innerHTML = icon(name); button.setAttribute('aria-label', label); button.title = label;
+    button.addEventListener('click', run);
+    return button;
+  });
+  $('#topbar').append(undo, redo, more);
 
   let history = [false, false], drawn = '', lastBrush = 'pen';
 
@@ -170,7 +178,7 @@ export function setupMobile({ board, actions }) {
   function openMore() {
     board.commitText();
     openSheet($('#page-title').value || '未命名', rows([
-      { name: 'search', label: '搜尋', run: actions.find },
+      ...(board.readOnly ? [{ name: 'search', label: '搜尋', run: actions.find }] : []),  // 平常在底部工具列
       ...(actions.share() ? [{ name: 'share', label: '分享', run: actions.share() }] : []),
       { name: 'export', label: '匯出', run: actions.exportPage },
       ...(board.readOnly ? [] : [{ name: 'paste', label: '貼上', run: actions.paste }]),
@@ -188,7 +196,6 @@ export function setupMobile({ board, actions }) {
   // [圖示, 名稱, 動作, { on, disabled, color, main }]
   function layout() {
     if (board.readOnly) return ['none', []];
-    const undo = ['undo', '復原', () => board.undo(), { disabled: !history[0] }], redo = ['redo', '重做', () => board.redo(), { disabled: !history[1] }];
     if (board.editing) {
       const format = board.textFormat();
       return ['type', [
@@ -222,18 +229,21 @@ export function setupMobile({ board, actions }) {
       return ['draw', [
         ['pen', '筆', () => board.tool === 'pen' ? openBrush('pen') : actions.tool('pen'), tool('pen')], ['hl', '螢光筆', () => board.tool === 'hl' ? openBrush('hl') : actions.tool('hl'), tool('hl')],
         ['eraser', '橡皮擦', () => board.tool === 'eraser' ? openBrush('eraser') : actions.tool('eraser'), tool('eraser')], ['lasso', '套索', () => actions.tool('lasso'), tool('lasso')],
-        options, undo, ['done', '完成', () => actions.tool('select'), { main: true }],
+        options, ['done', '完成', () => actions.tool('select'), { main: true }],
       ]];
     }
     return ['home', [
       ['pen', '手寫', () => actions.tool(lastBrush)], ['edit', '新增文字', () => board.addTextBox()],
       ['plus', '新增便條', () => board.addNote({ fill: actions.noteColor() }), { main: true }],
-      ['image', '圖片', actions.image], history[1] && !history[0] ? redo : undo,
+      ['image', '圖片', actions.image], ['search', '搜尋', actions.find],
     ]];
   }
 
   function update() {
     if (!PHONE.matches) return;
+    undo.hidden = redo.hidden = board.readOnly;
+    undo.disabled = !!board.editing || !history[0];
+    redo.disabled = !!board.editing || !history[1];
     const [mode, items] = layout();
     // 內容一樣就不重畫，正要按下的按鈕才不會被換掉
     const key = mode + JSON.stringify(items.map(([name, label, , options]) => [name, label, options]));

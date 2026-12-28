@@ -13,7 +13,12 @@ function open() {
       db.createObjectStore('docs', { keyPath: 'pageId' });
       for (const store of ['blobs', 'meta', 'notebooks']) db.createObjectStore(store);
     };
-    req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); dbPromise = null; }; resolve(req.result); };
+    req.onsuccess = () => {
+      const lost = () => { dbPromise = null; };
+      req.result.onversionchange = () => { req.result.close(); lost(); };
+      req.result.onclose = lost;  // 瀏覽器自己關掉連線（例如手機清記憶體）
+      resolve(req.result);
+    };
     req.onblocked = () => reject(new Error('請關閉其他舊版筆記分頁，再重新整理'));
     req.onerror = () => reject(req.error);
   });
@@ -25,11 +30,22 @@ export function newNotebook(id, name, extra = {}) {
   return { id, name, created: Date.now(), lastPage: null, changes: 0, ...extra };
 }
 
-async function run(store, mode, fn) {
+// 連線已經關掉時重新打開一次，不然之後每次存檔都會失敗
+async function begin(stores, mode) {
   const db = await open();
+  try { return db.transaction(stores, mode); }
+  catch (error) {
+    if (error.name !== 'InvalidStateError') throw error;
+    dbPromise = null;
+    return (await open()).transaction(stores, mode);
+  }
+}
+
+async function run(store, mode, fn) {
+  const tx = await begin(store, mode);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, mode);
     const req = fn(tx.objectStore(store));
+    if (mode === 'readwrite') tx.commit?.();  // 馬上送出：正在離開網頁也存得進去
     tx.oncomplete = () => resolve(req?.result);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
@@ -38,9 +54,8 @@ async function run(store, mode, fn) {
 
 // 多個 store 的單一 transaction；fn 回傳的值在 commit 後 resolve
 async function transaction(stores, mode, fn) {
-  const db = await open();
+  const tx = await begin(stores, mode);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(stores, mode);
     const result = fn(tx);
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(tx.error);
@@ -55,16 +70,15 @@ export const db = {
   // Atomic read/modify/write, used to merge offline snapshots from multiple tabs.
   // fn 回傳 undefined 代表不寫入（例如紀錄已被別的分頁刪除）。
   update: async (store, key, fn) => {
-    const database = await open();
+    const tx = await begin(store, 'readwrite');
     return new Promise((resolve, reject) => {
-      const tx = database.transaction(store, 'readwrite');
       const objectStore = tx.objectStore(store);
       const request = objectStore.get(key);
       let value;
       request.onsuccess = () => {
         try {
           value = fn(request.result);
-          if (value !== undefined) objectStore.put(value, key);
+          if (value !== undefined) objectStore.keyPath ? objectStore.put(value) : objectStore.put(value, key);
         } catch (error) { tx.abort(); reject(error); }
       };
       tx.oncomplete = () => resolve(value);
