@@ -399,7 +399,7 @@ export class Board {
   }
 
   setTool(t) {
-    this._flushStrokeEdit();
+    this._flushLive();
     this.commitText();
     this.endCrop();
     this.tool = t;
@@ -523,7 +523,7 @@ export class Board {
   }
 
   setSelection(ids) {
-    this._flushStrokeEdit();
+    this._flushLive();
     if (this.cropping && !(ids.length === 1 && ids[0] === this.cropping.id)) this.endCrop();
     for (const id of this.sel) this.els.get(id)?.classList.remove('selected');
     this.sel = new Set(ids);
@@ -555,24 +555,24 @@ export class Board {
   setStrokeStyle(tool, key, value, live = false) {
     const ids = this.strokeTargets(tool);
     if (!ids.length) return;
-    const before = this.strokeEdit ?? this._snap();
+    const before = this.liveEdit ?? this._snap();
     for (const id of ids) {
       const item = this._own(id), el = this.els.get(id);
       item[key] = value;
       el?.setAttribute('stroke', this.inkColor(item));
       el?.setAttribute('stroke-width', item.width);
     }
-    this.strokeEdit = live ? before : null;
+    this.liveEdit = live ? before : null;
     if (!live) this._commit(before);
     this._updateSelBox();
     this.cb.onContext?.();
   }
 
-  // 還沒放開的筆跡調整先存起來（選取改變時）
-  _flushStrokeEdit() {
-    const before = this.strokeEdit;
+  // 還沒放開的調整（筆跡粗細、字級的滑桿）先存起來（選取改變時）
+  _flushLive() {
+    const before = this.liveEdit;
     if (!before) return;
-    this.strokeEdit = null;
+    this.liveEdit = null;
     this._commit(before);
   }
 
@@ -616,27 +616,22 @@ export class Board {
     });
   }
 
-  // 字級加減 1（小數先取整），固定寬度的文字框寬度跟著等比例縮放
+  // 字級加減 1（小數先取整）。字級和寬度分開：改字級不動寬度，拉寬度不動字級
   stepTextSize(dir) {
     this._styleText(it => {
-      const size = clamp(dir > 0 ? Math.floor(it.size) + 1 : Math.ceil(it.size) - 1, 1, 2000);
-      if (it.w && !it.card) it.w = r1(it.w * size / it.size);
-      it.size = size;
+      it.size = clamp(dir > 0 ? Math.floor(it.size) + 1 : Math.ceil(it.size) - 1, 1, 2000);
     });
     this._rememberSize();
   }
 
-  // 直接設定字級（字級選單），固定寬度的文字框寬度跟著等比例縮放
-  setTextSize(size) {
+  // 直接設定字級。live：滑桿拖到一半，放開才算一步
+  setTextSize(size, live = false) {
     size = clamp(r2(size), 1, 2000);
-    this._styleText(it => {
-      if (it.w && !it.card) it.w = r1(it.w * size / it.size);
-      it.size = size;
-    });
-    this._rememberSize();
+    this._styleText(it => { it.size = size; }, live);
+    if (!live) this._rememberSize();
   }
 
-  // 新文字框用最後一次調整過的字級（A−／A+、字級選單、拉把手縮放）
+  // 新文字框用最後一次調整過的字級（A−／A+、字級選單、滑桿）
   _rememberSize() {
     const id = this.textTargets()[0];
     if (id && this._item(id)?.card) return;
@@ -698,7 +693,7 @@ export class Board {
     }
   }
 
-  _styleText(fn) {
+  _styleText(fn, live = false) {
     if (this.readOnly) return;
     const ids = this.textTargets();
     if (!ids.length) {
@@ -706,14 +701,16 @@ export class Board {
       this.cb.onContext?.();
       return;
     }
-    const ed = this.editing, before = this._snap();
+    const ed = this.editing, before = this.liveEdit ?? this._snap();
     for (const id of ids) {
       const item = ed ? ed.item : this._own(id);
       fn(item);
       this._place(item);
     }
     // 編輯中的文字框等編輯結束時連同文字一起存成一步
-    if (ed) { ed.styled = true; this.cb.onChange?.(); } else this._commit(before);
+    if (ed) { ed.styled = true; this.cb.onChange?.(); }
+    else if (live) { this.liveEdit = before; this.cb.onChange?.(); }
+    else { this.liveEdit = null; this._commit(before); }
     this._updateSelBox();
     this.cb.onContext?.();
   }
@@ -1784,7 +1781,7 @@ export class Board {
           this._unsnap();
           // 編輯中的文字框，寬度跟文字一起存成一步
           if (this.editing) { this.editing.styled = true; this.cb.onChange?.(); }
-          else { this._commit(a.before); this._rememberSize(); }
+          else this._commit(a.before);
         }
         this._updateSelBox();
         break;
@@ -2000,12 +1997,13 @@ export class Board {
 
   _updateSelBox() {
     // 文字框不能旋轉，選取裡有文字就不給旋轉把手
-    const text = [...this.sel].some(id => this._item(id)?.type === 'text');
+    const types = this.selectedTypes(), text = types.has('text'), onlyText = text && types.size === 1;
     // 編輯文字時只留左右兩個寬度把手，免得打字時誤拉到縮放
     const typing = !!this.editing, cards = this._onlyCards();
     for (const handle of this.selBox.children) {
       const d = handle.dataset.transform;
-      handle.hidden = this.readOnly || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w');
+      handle.hidden = this.readOnly || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w')
+        || (onlyText && (d === 'n' || d === 's'));  // 文字框的高度跟著內容，上下拉沒有意義
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of this.sel) {
@@ -2218,12 +2216,15 @@ export class Board {
   _startTransform(base, w, direction) {
     if (this.readOnly || !this.selBounds) return;
     const originals = [...this.sel].map(id => this._item(id)).filter(Boolean).map(it => structuredClone(it));
+    const handle = direction;
+    // 只有文字框時，角落跟左右一樣只改換行寬度，字不會變大變小
+    if (direction.length === 2 && originals.every(it => it.type === 'text')) direction = direction.includes('w') ? 'w' : 'e';
     if (direction === 'rotate' && originals.some(it => it.type === 'text')) return;
     // 自動寬度的文字框，拖左右把手時從目前的寬度開始改
     const widths = new Map(originals.filter(it => it.type === 'text').map(it => [it.id, it.w ?? this.els.get(it.id)?.offsetWidth ?? 0]));
     this.action = { ...base, kind: 'transform', direction, start: w, bounds: { ...this.selBounds }, before: this._snap(), changed: false,
       targets: this._snapTargets(this.sel), originals, widths, keepRatio: originals.some(it => it.type !== 'stroke') };
-    this._dragHandle(direction);
+    this._dragHandle(handle);
   }
 
   // 拖曳把手時只顯示正在拉的那一個；null＝恢復
@@ -2284,16 +2285,12 @@ export class Board {
         item.w = r1(w); item.h = r1(ht);
         item.x = r1(ncx - w / 2); item.y = r1(ncy - ht / 2);
       } else {
-        // 文字：左右把手改換行寬度；上下、角落把手連字一起縮放（比例會稍微不同，沒關係）
+        // 文字：只改換行寬度，字級不變；跟圖片、筆跡一起縮放時位置跟著走
         [item.x, item.y] = map(o.x, o.y).map(r1);
         if (d === 'e' || d === 'w') {
           item.w = r1(Math.max(o.size * 2, a.widths.get(o.id) * sx));
           if (this.snap && a.originals.length === 1) this._snapWidth(a, item, d);
-        } else {
-          const k = d === 'n' || d === 's' ? sy : sx;
-          item.size = clamp(r2(o.size * k), 1, 2000);
-          if (o.w) item.w = r1(o.w * k);
-        }
+        } else if (o.w && d.length === 2) item.w = r1(Math.max(o.size * 2, o.w * sx));
       }
       this._place(item);
     }

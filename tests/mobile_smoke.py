@@ -100,6 +100,13 @@ with sync_playwright() as pw:
     page.locator('.text-item').nth(0).tap(); mode('pick'); fits(); dock('顏色'); expect(page.locator('#sheet .sheet-label').first).to_have_text('文字'); page.locator('#sheet .m-swatch').nth(2).tap(); close_sheet(); assert items()[0]['color'] == '#dc2626'
     dock('編輯'); page.keyboard.press('End'); page.keyboard.type('\n再一行\n再一行\n再一行'); dock('完成'); page.wait_for_timeout(100)
     apart(8)
+    # 拉角落只改寬度；字級用 − 滑桿 ＋ 自由調，拖一次算一步復原
+    page.locator('.text-item').nth(0).tap(); mode('pick'); t = items()[0]; h = page.locator('.sel-handle[data-transform=se]').bounding_box(); x, y = h['x'] + h['width'] / 2, h['y'] + h['height'] / 2
+    touch('touchStart', (x, y)); [touch('touchMove', (x - 10 * k, y + 6 * k)) for k in range(1, 9)]; touch('touchEnd'); n = items()[0]; assert n['size'] == t['size'] and n['w'] < t['w'] - 60, (t, n)
+    dock('文字'); size = page.locator('#sheet .m-range'); r = size.bounding_box(); page.locator('#sheet [aria-label="放大文字"]').tap(); assert items()[0]['size'] == t['size'] + 1
+    touch('touchStart', (r['x'] + 20, r['y'] + 22)); [touch('touchMove', (r['x'] + 20 + 7 * k, r['y'] + 22)) for k in range(1, 11)]; touch('touchEnd'); big = items()[0]; assert big['size'] > 30 and big['w'] == n['w'], big
+    expect(page.locator('#sheet .m-value')).to_have_text(str(big['size'])); page.locator('#sheet [aria-label="縮小文字"]').tap(); assert items()[0]['size'] == big['size'] - 1; close_sheet()
+    undo = page.locator('#topbar [aria-label="復原"]'); undo.tap(); undo.tap(); assert items()[0]['size'] == t['size'] + 1, items()[0]; undo.tap(); undo.tap(); assert items()[0] == t; dock('完成') if page.locator('#dock').get_attribute('data-mode') == 'pick' else None
     page.locator('.text-item').nth(0).tap(); dock('變便條'); assert items()[0]['card'] and items()[0]['w'] == 352; dock('完成'); mode('home'); fits()
     page.set_viewport_size({'width': 320, 'height': 640}); page.wait_for_timeout(100); r = page.locator('#dock').bounding_box(); assert r['x'] >= 0 and r['x'] + r['width'] <= 320, r; page.set_viewport_size({'width': 390, 'height': 844})
     print('PASS: plain text boxes line up like notes, and can become one')

@@ -1127,6 +1127,18 @@ function optional(name, setup) {
   }
 }
 
+// 手機網路偶爾會漏抓一個檔案。失敗過的網址瀏覽器不一定會重抓，所以每次換一個網址
+async function loadCloud() {
+  for (let i = 0; ; i++) {
+    try { return await import(new URL(`cloud-assets/cloud.js?v=${BUILD}${i ? '&retry=' + i : ''}`, document.baseURI)); }
+    catch (error) {
+      if (i === 2 || !navigator.onLine) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
+    }
+  }
+}
+const reloadSite = () => flush().then(() => location.reload(), () => {});  // 存不進去就不重新載入，提示在 saveFailed
+
 async function init() {
   // 小地圖預設：桌機打開、手機收合；之後記住使用者的選擇
   let map = null;
@@ -1159,12 +1171,12 @@ async function init() {
   } }));
   setTool('select');
   notebooks = optional('筆記本選單', () => setupNotebooks({
-    current: () => notebookId, switchTo: switchNotebook, create: createNotebook, flush, persist, idle, refresh: refreshNotebook, reload: reloadNotebook, showMenu, toast,
+    current: () => notebookId, switchTo: switchNotebook, create: createNotebook, flush, persist, idle, refresh: refreshNotebook, reload: reloadNotebook, reloadSite, showMenu, toast,
     showTab: setTab, openPage: id => { if (byId(id)) return openPage(id); }, currentPage: () => current,
   }));
   if (CLOUD) {
     try {
-      const { setupCloud } = await import(new URL('cloud-assets/cloud.js?v=' + BUILD, document.baseURI));
+      const { setupCloud } = await loadCloud();
       cloud = await setupCloud({
         board, onStatus: cloudStatus, onPeople: () => { notebooks?.renderPeople(); renderTree(); },
         onTree: id => refreshNotebook(id), onName: (id, name) => notebooks?.renamed(id, name),
@@ -1173,6 +1185,11 @@ async function init() {
     } catch (error) {
       console.error(error);
       toast('雲端功能載入失敗，雲端筆記本先只能看：' + error.message);
+      notebooks?.cloudFailed(error.message);
+      // 回到這個 App、網路恢復時自己重新載入，不用人去關掉重開
+      const again = () => { if (!document.hidden && idle()) reloadSite(); };
+      window.addEventListener('online', again);
+      document.addEventListener('visibilitychange', again);
     }
   }
   await switchNotebook(await initialNotebook());

@@ -96,6 +96,20 @@ def main(pw):
     expect(a.locator('.text-item').first).to_contain_text('歡迎'); expect(a.locator('#tree .row')).to_have_count(5)
     ok('the first notebook goes to the cloud with its pages and content')
 
+    # 雲端程式漏抓一次會自己再試；一直抓不到就唯讀，按「重新載入」恢復
+    f = person(browser, AMY); tries, blocked = [], [1]
+    def flaky(route):
+        tries.append(route.request.url)
+        if len(tries) in blocked: route.abort()
+        else: route.continue_()
+    f.context.route('**/cloud-assets/cloud.js*', flaky); f.goto(BASE); synced(f); assert 'retry=1' in tries[1], tries  # 之後離線外殼也會抓一次
+    until(f, "async()=>(await navigator.serviceWorker.getRegistration())?.active?.state==='activated'")
+    f.evaluate("async()=>{for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();for(const k of await caches.keys())await caches.delete(k)}")
+    tries.clear(); blocked[:] = [1, 2, 3]; f.reload(); expect(f.locator('#sync-text')).to_have_text('唯讀'); assert 'retry=2' in tries[2], tries
+    f.locator('#sync-button').click(); f.locator('#sync-cloud button', has_text='重新載入').click(); synced(f)
+    contexts.remove(f.context); f.context.close()
+    ok('a cloud script that fails to load is fetched again')
+
     # 2. Ben 不用邀請就看得到，打開後內容一樣
     b = person(browser, BEN); b.goto(BASE); synced(b)
     expect(b.locator('#page-title')).to_have_value('歡迎使用'); expect(b.locator('.text-item').first).to_contain_text('歡迎')

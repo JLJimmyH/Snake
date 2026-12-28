@@ -46,7 +46,7 @@ with sync_playwright() as pw:
     # 一開始沒調整過：新文字框是 18
     assert new_text(page,vp['x']+600,vp['y']+400,'first')['size']==18
 
-    # 選取文字框：字級按鈕顯示目前大小，選單選 32，固定寬度等比例縮放
+    # 選取文字框：字級按鈕顯示目前大小，選單選 32，寬度不變
     page.locator('.tool[data-tool=select]').click()
     page.mouse.click(*center(page.locator('[data-id=t]')))
     expect(bar.locator('.size-input')).to_have_value('22.5')
@@ -55,14 +55,14 @@ with sync_playwright() as pw:
     expect(page.locator('.size-opt[aria-pressed=true]')).to_have_count(0)
     page.locator('.size-opt[data-size="32"]').click();saved(page)
     expect(page.locator('#size-menu')).to_be_hidden()
-    t=item(page,'t');assert t['size']==32 and abs(t['w']-200*32/22.5)<0.2,t
+    t=item(page,'t');assert t['size']==32 and t['w']==200,t
     expect(bar.locator('.size-input')).to_have_value('32')
     bar.locator('.size-input').click()
     expect(page.locator('.size-opt[data-size="32"]')).to_have_attribute('aria-pressed','true')
     page.keyboard.press('Escape')
     page.locator('#btn-undo').click();saved(page);assert item(page,'t')['size']==22.5
     page.locator('#btn-redo').click();saved(page);assert item(page,'t')['size']==32
-    print('PASS: size menu sets an exact size, scales fixed width, undo/redo')
+    print('PASS: size menu sets an exact size, keeps the width, undo/redo')
 
     # 新文字框用最後一次調整的字級
     assert new_text(page,vp['x']+600,vp['y']+500,'second')['size']==32

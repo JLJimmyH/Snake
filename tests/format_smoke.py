@@ -94,14 +94,16 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
     print('PASS: border colour, width, style and fill with undo')
 
-    # Corner handle scales the text itself; side handle only changes wrapping width.
+    # Corner and side handles only change the wrapping width, never the text size; there is nothing to drag at the top and bottom.
+    before=page.locator('[data-id=t]').bounding_box()['width']
     drag(page,page.locator('[data-transform=se]'),60,30);saved(page)
-    scaled=item(page,'t');assert scaled['size']>25,scaled
+    scaled=item(page,'t');assert scaled['size']==21 and abs(scaled['w']-before-60)<12,(before,scaled)
+    expect(page.locator('.sel-handle[data-transform=s]')).to_be_hidden();expect(page.locator('.sel-handle[data-transform=n]')).to_be_hidden()
     page.locator('#btn-undo').click();saved(page);assert item(page,'t')['size']==21
     drag(page,page.locator('[data-transform=e]'),80,0);saved(page)
     widened=item(page,'t');assert widened['size']==21 and widened['w']>0,widened
     expect(page.locator('[data-transform=rotate]')).to_be_hidden()
-    print('PASS: text scales with the selection handles')
+    print('PASS: the selection handles change the width of a text box, not its text size')
 
     # Inline Markdown bold while editing.
     x,y=center(page.locator('.text-item'));page.mouse.dblclick(x,y)

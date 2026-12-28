@@ -1326,6 +1326,10 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   .segments button[aria-pressed=true] { background: var(--surface); font-weight: 650; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
   .m-width { display: flex; align-items: center; gap: 14px; height: 52px; }
   .m-range { flex: 1; height: 44px; accent-color: var(--accent-fill); }
+  .m-size { display: flex; align-items: center; gap: 10px; height: 52px; }
+  .m-size .m-range { min-width: 0; }
+  .m-stepper { flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--chip); font-size: 22px; line-height: 1; }
+  .m-value { flex: none; min-width: 34px; text-align: right; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .m-dot { flex: none; width: var(--d, 4px); height: var(--d, 4px); margin: 0 calc((44px - var(--d, 4px)) / 2); border-radius: 50%; }
 
   #menu:not([hidden]) button { min-height: 52px; padding: 0 14px; border-radius: 14px; font-size: 16px; }

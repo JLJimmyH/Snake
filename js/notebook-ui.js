@@ -21,7 +21,7 @@ const LIST_EVERY = 30000;
 // 可以存到使用者自己的 Google Drive（nb.drive，見 js/drive-save.js）。兩種都可以同步到電腦上的 zip 檔（nb.local，見 js/local-file.js）。
 // persist：把畫布存進 IndexedDB 但不結束文字編輯（背景自動同步用）；flush：連編輯中的文字框一起存（使用者按下動作時用）
 // idle：使用者現在沒在畫、沒在打字，可以換掉畫布內容；refresh：筆記本內容被同步換掉後，重新載入頁面樹與目前這頁
-export function setupNotebooks({ current, switchTo, create, flush, persist, idle, refresh, reload, showMenu, toast, showTab, openPage, currentPage }) {
+export function setupNotebooks({ current, switchTo, create, flush, persist, idle, refresh, reload, reloadSite, showMenu, toast, showTab, openPage, currentPage }) {
   const panel = $('#sync-dialog');
   const button = $('#sync-button');
   let busy = false;
@@ -32,6 +32,7 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
   let me = null;       // { email, member }
   let items = null, listed = 0, listMessage = '';
   let share = null;
+  let cloudError = '';  // js/cloud.js 沒載入的原因
   let failed = false;  // 存不進這台裝置（main.js 的 saveFailed）
 
   const local = createLocalSync({ current, flush: persist, pack: packFile, load: loadLocal, onState: () => render() });
@@ -76,7 +77,7 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
   // 雲端筆記本的狀態：[說明, 頂列的字, 樣式]
   function cloudState(nb) {
     const engine = engineOf(nb);
-    if (!engine) return ['雲端功能沒有載入，先只能看', '唯讀', 'warn'];
+    if (!engine) return [`雲端功能沒有載入，先只能看${cloudError ? `（${cloudError}）` : ''}`, '唯讀', 'warn'];
     const waiting = engine.dirty ? '，有變更還沒送出' : '';
     return {
       ready: engine.dirty ? ['同步中', '', 'busy'] : ['已同步', '', 'ok'],
@@ -445,7 +446,7 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
     main.hidden = !CLOUD;
     if (nb.cloud) {
       const [status] = cloudState(nb), state = engineOf(nb)?.state;
-      place(main, '雲端', status, state === 'signin' ? [{ label: '重新登入', primary: true, run: signIn }] : state === 'offline' ? [{ label: '重新連線', run: () => cloud.wake() }] : []);
+      place(main, '雲端', status, !state ? [{ label: '重新載入', primary: true, run: reloadSite }] : state === 'signin' ? [{ label: '重新登入', primary: true, run: signIn }] : state === 'offline' ? [{ label: '重新連線', run: () => cloud.wake() }] : []);
     } else place(main, '雲端', '沒有放上雲端', cloud && me?.member ? [{ label: '放上雲端', primary: true, run: upload }] : []);
 
     // 公開版：使用者自己的 Google Drive
@@ -620,5 +621,5 @@ export function setupNotebooks({ current, switchTo, create, flush, persist, idle
     if (shown?.local) local.schedule();
   }
 
-  return { render, changed, saveFailed: value => { failed = value; render(); }, cloudReady, startCloud, renderPeople, peopleOn, renamed, showLibrary: () => { library.render(); readList(); } };
+  return { render, changed, saveFailed: value => { failed = value; render(); }, cloudFailed: message => { cloudError = message; render(); }, cloudReady, startCloud, renderPeople, peopleOn, renamed, showLibrary: () => { library.render(); readList(); } };
 }

@@ -161,10 +161,28 @@ export function setupMobile({ board, actions }) {
     const text = [heading('文字'), swatches([null, ...INK], format?.color ?? null, color => { board.setTextStyle('color', color); update(); })];
     openSheet('顏色', ...(format?.card ? [...fill, ...text] : [...text, ...fill]));
   }
+  // 字級：− 滑桿 ＋，拖的時候直接看到結果，放開才算一步復原
+  function textSize(size) {
+    const line = el('div', 'm-size'), slider = el('input', 'm-range'), value = el('output', 'm-value');
+    Object.assign(slider, { type: 'range', min: 8, max: 96, step: 1 });
+    slider.setAttribute('aria-label', '文字大小');
+    const show = now => { slider.value = now; value.textContent = Math.round(now * 10) / 10; };
+    const step = (label, sign, dir) => {
+      const button = el('button', 'm-stepper', sign);
+      button.setAttribute('aria-label', label);
+      button.addEventListener('click', () => { board.stepTextSize(dir); show(board.textFormat()?.size ?? size); });
+      return button;
+    };
+    slider.addEventListener('input', () => { board.setTextSize(Number(slider.value), true); show(slider.value); });
+    slider.addEventListener('change', () => board.setTextSize(Number(slider.value)));
+    line.append(step('縮小文字', '−', -1), slider, step('放大文字', '+', 1), value);
+    show(size);
+    return line;
+  }
   function openTextStyle() {
     const format = board.textFormat();
     if (!format) return;
-    openSheet('文字', heading('大小'), segments([[14, '小'], [16, '標準'], [20, '大'], [28, '特大']], format.size, size => board.setTextSize(size)),
+    openSheet('文字', heading('大小'), textSize(format.size),
       heading('字體'), segments([['', '黑體'], ['serif', '明體'], ['kai', '楷體'], ['mono', '等寬']], format.font ?? '', font => board.setTextStyle('font', font)),
       heading('樣式'), segments([[false, '一般'], [true, '粗體']], format.bold, bold => board.setTextStyle('bold', bold)));
   }
