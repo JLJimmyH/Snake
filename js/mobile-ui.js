@@ -2,7 +2,7 @@
 //   平常：手寫、文字、＋便條、圖片、搜尋
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
-//   打字：待辦、項目、標題、粗體、顏色，貼在鍵盤上面
+//   打字：待辦、項目、標題、粗體、文字、顏色，貼在鍵盤上面
 // 復原、重做固定在最上面，不放底部：打字的「完成」跟平常的最右邊是同一個位置，放在那裡會誤按、整段字不見。
 // 電腦版的 #toolbar 在手機上藏起來；這裡只負責畫面，動作都交給 board 與 main.js（actions）。
 import { NOTE, NOTE_COLORS } from './board.js';
@@ -80,7 +80,14 @@ export function setupMobile({ board, actions }) {
     sheet.style.transform = '';
     sheet.hidden = scrim.hidden = false;
   }
-  function closeSheet() { sheet.hidden = scrim.hidden = true; sheet.replaceChildren(); }
+  function closeSheet() {
+    sheet.hidden = scrim.hidden = true; sheet.replaceChildren();
+    const back = paused; paused = null;
+    if (back) board._focusText(back.id, back.at);
+  }
+  // 打字中開面板：先收起鍵盤，不然面板會被蓋住；關掉面板再回到剛才的地方繼續打
+  let paused = null;
+  const pauseTyping = open => () => { paused = board.pauseText(); open(); };
   scrim.addEventListener('click', closeSheet);
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !sheet.hidden) closeSheet(); });
   // 往下拉關掉
@@ -89,8 +96,19 @@ export function setupMobile({ board, actions }) {
   sheet.addEventListener('pointermove', event => { if (drag !== null) sheet.style.transform = `translateY(${Math.max(0, event.clientY - drag)}px)`; });
   const drop = event => { if (drag === null) return; const far = event.clientY - drag > 60; drag = null; if (far) closeSheet(); else sheet.style.transform = ''; };
   sheet.addEventListener('pointerup', drop); sheet.addEventListener('pointercancel', drop);
-  // 打字中按面板上的東西，鍵盤不要收起來
-  for (const node of [dock, sheet]) node.addEventListener('pointerdown', event => { if (board.editing && event.target.closest('button')) event.preventDefault(); });
+  // 打字中按工具列，鍵盤不要收起來。iPhone 手指按久一點，放開時會先讓文字框失焦，工具列跟著換掉，按鈕就沒反應；
+  // 所以打字中手指放開的當下就執行，不等 click
+  dock.addEventListener('pointerdown', event => { if (board.editing) event.preventDefault(); });
+  let pressed = null;
+  dock.addEventListener('touchstart', event => { pressed = board.editing && event.touches.length === 1 ? { button: event.target.closest('button') } : null; }, { passive: true });
+  dock.addEventListener('touchcancel', () => { pressed = null; });
+  dock.addEventListener('touchend', event => {
+    if (!pressed) return;
+    const { button } = pressed, { clientX, clientY } = event.changedTouches[0];
+    pressed = null;
+    event.preventDefault();
+    if (button && !button.disabled && document.elementFromPoint(clientX, clientY)?.closest('button') === button) button.click();
+  });
 
   function rows(items) {
     const box = el('div', 'sheet-rows');
@@ -218,7 +236,7 @@ export function setupMobile({ board, actions }) {
       const format = board.textFormat();
       return ['type', [
         ['check', '待辦', () => board.togglePrefix('- [ ] ')], ['list', '項目', () => board.togglePrefix('- ')], ['heading', '標題', () => board.togglePrefix('# ')],
-        ['bold', '粗體', () => board.toggleMark('bold')], ['', '顏色', openNoteColor, { color: swatch(format) }],
+        ['bold', '粗體', () => board.toggleMark('bold')], ['text', '文字', pauseTyping(openTextStyle)], ['', '顏色', pauseTyping(openNoteColor), { color: swatch(format) }],
         ['done', '完成', () => { board.commitText(); board.setSelection([]); }, { main: true }],
       ]];
     }

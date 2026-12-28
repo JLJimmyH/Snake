@@ -100,6 +100,22 @@ with sync_playwright() as pw:
     page.locator('.text-item').nth(0).tap(); mode('pick'); fits(); dock('顏色'); expect(page.locator('#sheet .sheet-label').first).to_have_text('文字'); page.locator('#sheet .m-swatch').nth(2).tap(); close_sheet(); assert items()[0]['color'] == '#dc2626'
     dock('編輯'); page.keyboard.press('End'); page.keyboard.type('\n再一行\n再一行\n再一行'); dock('完成'); page.wait_for_timeout(100)
     apart(8)
+    # 打字中調文字大小、顏色：面板打開時不在打字（鍵盤收起，不會蓋住面板），關掉後回到原本的游標位置；還沒打字的新便條不會不見
+    page.locator('.text-item').nth(0).tap(); dock('編輯'); was = items()[0]['text']; page.keyboard.press('End'); page.keyboard.press('Enter'); page.keyboard.type('甲乙丙'); page.keyboard.press('ArrowLeft')
+    dock('文字'); expect(page.locator('#sheet .m-range')).to_be_visible(); assert page.evaluate("!document.activeElement.classList.contains('text-body')")
+    page.locator('#sheet [aria-label="放大文字"]').tap(); close_sheet(); mode('type'); page.keyboard.type('X'); page.wait_for_timeout(100); assert '甲乙X丙' in items()[0]['text'], items()[0]['text']
+    dock('顏色'); page.locator('#sheet .m-swatch').nth(1).tap(); close_sheet(); mode('type'); page.keyboard.type('Y'); assert '甲乙XY丙' in items()[0]['text'], items()[0]['text']; fits(); dock('完成'); mode('home')
+    for _ in range(9):
+        if items()[0]['text'] == was and items()[0]['size'] == got[0]['size']: break
+        page.locator('#topbar [aria-label="復原"]').tap()
+    count = len(items()); dock('新增便條'); dock('顏色'); page.locator('#sheet .m-swatch').nth(3).tap(); close_sheet(); mode('type'); page.keyboard.type('先選色'); dock('完成'); assert len(items()) == count + 1 and items()[-1]['text'] == '先選色', items()[-1]
+    page.locator('.text-item').last.tap(); dock('刪除'); assert len(items()) == count
+    # iPhone：手指放開時按鈕就要動作，而且不讓瀏覽器做預設動作（會讓文字框失焦）；只執行一次
+    dock('新增便條'); page.keyboard.type('待辦測試')
+    assert page.evaluate("""()=>{const b=document.querySelector('#dock [aria-label="待辦"]'),r=b.getBoundingClientRect(),t=new Touch({identifier:1,target:b,clientX:r.x+r.width/2,clientY:r.y+r.height/2});
+      b.dispatchEvent(new TouchEvent('touchstart',{touches:[t],changedTouches:[t],bubbles:true,cancelable:true}));return !b.dispatchEvent(new TouchEvent('touchend',{touches:[],changedTouches:[t],bubbles:true,cancelable:true}))}""")
+    dock('完成'); assert items()[-1]['text'] == '- [ ] 待辦測試', items()[-1]; page.locator('.text-item').last.tap(); dock('刪除'); mode('home')
+
     # 拉角落只改寬度；字級用 − 滑桿 ＋ 自由調，拖一次算一步復原
     page.locator('.text-item').nth(0).tap(); mode('pick'); t = items()[0]; h = page.locator('.sel-handle[data-transform=se]').bounding_box(); x, y = h['x'] + h['width'] / 2, h['y'] + h['height'] / 2
     touch('touchStart', (x, y)); [touch('touchMove', (x - 10 * k, y + 6 * k)) for k in range(1, 9)]; touch('touchEnd'); n = items()[0]; assert n['size'] == t['size'] and n['w'] < t['w'] - 60, (t, n)

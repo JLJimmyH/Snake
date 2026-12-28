@@ -2310,11 +2310,48 @@ export class Board {
     this.cb.onContext?.();
   }
 
-  _focusText(id) {
+  // at：游標放在原始文字第幾個字元；null = 最後面
+  _focusText(id, at = null) {
     const body = this.els.get(id)?.querySelector('.text-body');
     if (!body) return;
+    this.caretAt = at;
     body.focus({ preventScroll: true });
-    this._setCaret(body, null);
+    this.caretAt = null;
+    this._setCaret(body, at);
+  }
+
+  // 暫停打字去調格式：收起鍵盤，文字框保持選取（還沒打字的也留著）。回傳 { id, at }，之後用 _focusText 接著打
+  pauseText() {
+    const ed = this.editing;
+    if (!ed) return null;
+    const at = this._caretOffset();
+    this.keepEmpty = ed.id;
+    this.commitText();
+    this.keepEmpty = null;
+    this.setSelection([ed.id]);
+    return { id: ed.id, at };
+  }
+
+  // 游標在原始文字的第幾個字元。換行是 <br>，或 Chrome 按 Enter 產生的 <div>
+  _caretOffset() {
+    const body = document.activeElement, sel = getSelection();
+    if (!body?.classList?.contains('text-body') || !sel.rangeCount || !body.contains(sel.focusNode)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    range.setEnd(sel.focusNode, sel.focusOffset);
+    let text = '';
+    const walk = node => {
+      if (node.nodeType === Node.TEXT_NODE) text += node.data;
+      else if (node.nodeName === 'BR') text += '\n';
+      else {
+        // 空的 <div><br></div> 只算一個換行
+        if (node.nodeName === 'DIV' && node.previousSibling && !(node.previousSibling.nodeName === 'BR')) text += '\n';
+        const children = [...node.childNodes];
+        if (!(node.nodeName === 'DIV' && children.length === 1 && children[0].nodeName === 'BR')) children.forEach(walk);
+      }
+    };
+    [...range.cloneContents().childNodes].forEach(walk);
+    return Math.min(text.length, this.editing?.item.text.length ?? 0);
   }
 
   // 游標放在原始文字第 at 個字元；null = 最後面。編輯中的內容是 innerText 產生的文字節點與 <br>
@@ -2406,7 +2443,7 @@ export class Board {
     this.cb.onContext?.();
     // 換成原始 markdown 編輯，游標放回點到的字；瀏覽器之後可能再依新版面放一次，所以下一輪再放一次
     const body = e.target;
-    const at = this._tapOffset(body);
+    const at = this.caretAt ?? this._tapOffset(body);
     // 有區塊的文字框寬度跟著區塊；編輯原始文字時先固定成目前的寬度，不會一下變窄
     if (el.classList.contains('has-block') && !item.w) el.style.width = el.offsetWidth + 'px';
     sources.delete(body);
@@ -2440,7 +2477,7 @@ export class Board {
     this.editSel = null;
     const text = e.target.innerText.replace(/\n+$/, '');
     ed.item.text = text;
-    if (!text.trim()) {
+    if (!text.trim() && this.keepEmpty !== ed.id) {
       this.items = this.items.filter(x => x.id !== ed.id);
       this._unmount(ed.id);
       if (this.sel.has(ed.id)) this.setSelection([...this.sel].filter(x => x !== ed.id));

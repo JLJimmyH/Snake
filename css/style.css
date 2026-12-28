@@ -1258,6 +1258,8 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 
   /* 底部工具列：浮在畫布上的霧面玻璃，按鈕至少 44。再透明的話，後面有便條時按鈕的字會看不清楚 */
   #dock { position: absolute; z-index: 12; max-width: calc(100vw - 12px); left: 50%; bottom: calc(14px + var(--safe-b)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: saturate(190%) blur(22px); backdrop-filter: saturate(190%) blur(22px); box-shadow: var(--glass-edge); transform: translateX(-50%); touch-action: manipulation; }
+  /* 長按按鈕不要跳出選字、複製的選單 */
+  #dock, #sheet { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #dock[data-mode=none] { display: none; }
   .dock-btn { flex: 0 1 46px; min-width: 38px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 23px; color: var(--text); transition: transform .12s, background .12s; }
   .dock-btn svg.i { width: 23px; height: 23px; stroke-width: 1.8; }
@@ -1277,7 +1279,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #dock[data-mode=pick] .dock-btn.main .dock-label { display: none; }
   #dock[data-mode=pick] .dock-btn.main { border-radius: 25px; }
   /* 打字時貼著鍵盤，整條寬 */
-  #dock[data-mode=type] { left: 0; right: 0; bottom: 0; transform: none; justify-content: space-between; padding: 4px 8px; border-radius: 0; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--border); }
+  #dock[data-mode=type] { left: 0; right: 0; bottom: 0; max-width: none; transform: none; justify-content: space-between; padding: 4px 8px; border-radius: 0; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--border); }
   #dock[data-mode=type] .dock-btn.main { width: 56px; height: 38px; }
   #dock[data-mode=type] .dock-btn { height: 44px; }
 
