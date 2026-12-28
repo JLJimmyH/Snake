@@ -99,10 +99,10 @@ with sync_playwright() as pw:
     if SHOTS: page.screenshot(path=os.path.join(SHOTS,'appearance-light-ui-board.png'))
 
     # 自訂顏色
-    page.locator('#appearance-panel input[type=color]').evaluate("el => { el.value='#ffeecc'; el.dispatchEvent(new Event('input',{bubbles:true})); }")
+    page.locator('#appearance-panel input[aria-label="畫布自訂顏色"]').evaluate("el => { el.value='#ffeecc'; el.dispatchEvent(new Event('input',{bubbles:true})); }")
     s=state(page)
     assert s['bg']=='rgb(255, 238, 204)' and not s['dark'] and s['stroke']=='#1f2937',s
-    assert page.locator('#appearance-panel .swatch.active').count()==0
+    assert page.locator('#appearance-panel [data-canvas].active').count()==0
 
     # 點畫布外面關閉面板
     page.mouse.click(box['x']+40,box['y']+box['height']-40)
@@ -133,6 +133,16 @@ with sync_playwright() as pw:
     s=state(page)
     assert s['theme']=='dark' and s['palette']=='vscode-dark',s
     expect(page.locator('.theme-card[data-palette=vscode-dark]')).to_have_attribute('aria-pressed','true')
+
+    # 底紋：點點、橫線、方格、空白，顏色可選；重新整理後記得，空白時不用選顏色
+    paper=lambda: page.evaluate("()=>{const v=document.querySelector('#viewport');return [v.dataset.pattern,getComputedStyle(v).backgroundImage]}")
+    assert paper()[0]=='dots' and 'radial' in paper()[1],paper()
+    pick(page,'.patterns [data-pattern=lines]');pick(page,'[data-pattern-color="#4f8df7"]')
+    assert paper()[1].count('linear-gradient')==1 and 'radial' not in paper()[1],paper()
+    page.reload();page.wait_for_selector('.row.active');assert paper()[0]=='lines' and page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--dot')").startswith('#4f8df7'),paper()
+    pick(page,'.patterns [data-pattern=grid]');assert paper()[1].count('linear-gradient')==2,paper()
+    pick(page,'.patterns [data-pattern=none]');assert paper()[1]=='none',paper()
+    expect(page.locator('.pattern-colors')).to_be_hidden()
 
     assert not errors,errors
     browser.close()

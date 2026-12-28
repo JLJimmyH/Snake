@@ -20,8 +20,8 @@ with sync_playwright() as pw:
         page = tab(context); page.evaluate(SEED); page.reload(); ready(page); return context, page
     def dock(page, label): page.locator(f'#dock [aria-label="{label}"]').tap()
     def edit(page):
-        if page.locator('#dock').get_attribute('data-mode') != 'pick': page.locator('.text-item[data-id=a]').tap()
-        dock(page, '編輯'); page.keyboard.press('End')
+        if page.locator('#pick-bar').is_hidden(): page.locator('.text-item[data-id=a]').tap()
+        page.locator('#pick-bar [aria-label="更多"]').tap(); page.locator('#pick-menu button', has_text='編輯文字').tap(); page.keyboard.press('End')
     def top(page, label): return page.locator(f'#topbar [aria-label="{label}"]')
     def fingers(context, page, *points):
         cdp = context.new_cdp_session(page); cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(points)]}); page.wait_for_timeout(50); cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})

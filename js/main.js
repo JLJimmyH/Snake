@@ -61,6 +61,8 @@ const board = new Board($('#viewport'), {
   onSelect: count => { $('#btn-del').disabled = !count; },
   onTool: t => setTool(t),
   onContext: () => { if (contextReady) refreshContext(); mobile?.update(); },
+  onSelBox: () => mobile?.place(),
+  onHold: at => mobile?.hold(at),
   onTwoFingerTap: () => { if ($('#btn-undo').disabled) return; board.undo(); toast('復原'); },
   onHistory: (canUndo, canRedo) => {
     $('#btn-undo').disabled = !canUndo;
@@ -993,7 +995,10 @@ if (vv) {
     const root = document.documentElement.style;
     root.setProperty('--app-h', vv.height + 'px');
     root.setProperty('--app-top', vv.offsetTop + 'px');
+    const keyboard = innerHeight - vv.height > 120;
+    document.documentElement.toggleAttribute('data-keyboard', keyboard);  // 鍵盤開著：底部不用再避開 iPhone 的橫條
     board.rect = $('#viewport').getBoundingClientRect();
+    if (!keyboard) board.fullHeight = board.rect.height;
     board.revealCaret();
   };
   vv.addEventListener('resize', fit);

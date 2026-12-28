@@ -420,13 +420,18 @@ body.sb-collapsed #sidebar { margin-left: calc(-1 * var(--sb-w)); }
   overflow: hidden;
   touch-action: none;
   background-color: var(--board);
-  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.3px);
+  background-image: var(--pattern);
   color: var(--ink);
   cursor: crosshair;
   /* 畫布上的選取框、把手跟著畫布深淺，不跟著主題 */
   --accent: #0078d4;
 }
 #viewport.dark-canvas { --accent: #4daafc; }
+/* 底紋：點點、橫線、方格、空白；線比點明顯，淡一點 */
+#viewport, .patterns [data-pattern] { --rule: color-mix(in srgb, var(--dot) 62%, transparent); --pattern: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); }
+#viewport[data-pattern=lines], .patterns [data-pattern=lines] { --pattern: linear-gradient(var(--rule) 1px, transparent 1px); }
+#viewport[data-pattern=grid], .patterns [data-pattern=grid] { --pattern: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px); }
+#viewport[data-pattern=none], .patterns [data-pattern=none] { --pattern: none; }
 #viewport.no-grid { background-image: none; }
 #viewport[data-tool="select"] { cursor: grab; }
 #viewport[data-input="mouse"][data-tool="select"] { cursor: default; }
@@ -1124,6 +1129,13 @@ svg.ink path.remote-preview { opacity: .55; }
 kbd { display: inline-block; min-width: 1.6em; padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--hover); color: var(--text); font: 11px/1.5 ui-monospace, Consolas, monospace; text-align: center; }
 /* 快捷鍵只在滑鼠模式顯示（手機、平板通常沒有鍵盤） */
 html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
+.brush-color + .palette-heading { margin-top: 14px; }
+.patterns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.patterns button { display: grid; justify-items: center; gap: 5px; padding: 4px 4px 6px; border-radius: 10px; font-size: 12px; color: var(--text); }
+.patterns button i { width: 100%; height: 34px; border-radius: 7px; background-color: var(--board); background-image: var(--pattern); background-size: 10px 10px; background-position: 4px 4px; box-shadow: inset 0 0 0 1px var(--border); }
+.patterns button[aria-pressed=true] { font-weight: 650; }
+.patterns button[aria-pressed=true] i { box-shadow: inset 0 0 0 2px var(--accent); }
+.pattern-colors[hidden] { display: none; }
 .input-modes { display: flex; gap: 6px; }
 .input-modes .chip { flex: 1; }
 .input-note { margin: 8px 0 12px; }
@@ -1237,7 +1249,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 #viewport[data-editing] .sel-box[data-cards] { border-color: transparent; }
 
 /* ---------- 手機版面（js/mobile-ui.js）---------- */
-#dock, #sheet, #sheet-scrim, #add-menu, #add-scrim, .m-more, .m-step, .m-zoom { display: none; }
+#dock, #sheet, #sheet-scrim, #add-menu, #add-scrim, #pick-bar, #pick-menu, #pick-scrim, #pick-tag, .m-more, .m-step, .m-zoom { display: none; }
 @media (max-width: 767px) {
   :root { --canvas-auto: #f5f5f7; --dock-bg: color-mix(in srgb, var(--surface) 92%, transparent); --ink-fill: #1c1c1e; --on-ink: #fff; --dock-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 8px 28px -6px rgba(0, 0, 0, .22); --safe-b: env(safe-area-inset-bottom, 0px);
     --glass: color-mix(in srgb, var(--surface) 70%, transparent); --glass-danger: #b3141c; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 .5px rgba(255, 255, 255, .6), 0 0 0 .5px rgba(0, 0, 0, .14), 0 10px 30px -8px rgba(0, 0, 0, .28); }
@@ -1263,13 +1275,14 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   .sync-pill[data-tone=local] { background: transparent; }
   .sync-pill[data-tone=local] #sync-text { display: none; }
   #viewport.no-grid, #viewport { background-size: auto; }
-  #viewport[data-tool] { background-image: radial-gradient(circle, var(--dot) .9px, transparent 1.2px); }
   #viewport.no-grid { background-image: none; }
 
   /* 底部工具列：浮在畫布上的霧面玻璃，按鈕至少 44。再透明的話，後面有便條時按鈕的字會看不清楚 */
   #dock { position: absolute; z-index: 12; max-width: calc(100vw - 12px); left: 50%; bottom: calc(14px + var(--safe-b)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: saturate(190%) blur(22px); backdrop-filter: saturate(190%) blur(22px); box-shadow: var(--glass-edge); transform: translateX(-50%); touch-action: manipulation; }
-  /* 長按按鈕不要跳出選字、複製的選單 */
-  #dock, #sheet { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  /* 長按不要選字：iPhone 長按畫布時會去選到旁邊的東西（最上面那排按鈕），所以整頁都不能選，只留輸入框、對話框和正在打字的文字框 */
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .text-body { -webkit-user-select: none; user-select: none; }
+  input, textarea, dialog, .text-item:focus-within .text-body { -webkit-user-select: text; user-select: text; }
   #dock[data-mode=none] { display: none; }
   .dock-btn { flex: 0 1 46px; min-width: 38px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 23px; color: var(--text); transition: transform .12s, background .12s; }
   .dock-btn svg.i { width: 23px; height: 23px; stroke-width: 1.8; }
@@ -1280,9 +1293,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   .dock-btn.danger svg.i { color: var(--glass-danger); }
   .dock-color { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 2px var(--dock-bg), 0 0 0 3.5px rgba(128, 128, 128, .35); }
   .dock-label { font-size: 10px; line-height: 1; font-weight: 500; }
-  #dock:is([data-mode=home], [data-mode=pick]) .dock-btn { height: 50px; align-content: center; gap: 5px; border-radius: 18px; }
-  #dock:is([data-mode=home], [data-mode=pick]) svg.i { width: 22px; height: 22px; }
-  #dock[data-mode=pick] .dock-color { width: 22px; height: 22px; }
+  #dock[data-mode=home] svg.i { width: 22px; height: 22px; }
   /* 三顆一樣寬；中間最常用，用顏色強調，不靠變寬。圓角是同心的：外框 32＝內距 5＋按鈕 27 */
   #dock[data-mode=home] { gap: 2px; padding: 5px; border-radius: 32px; }
   #dock[data-mode=home] .dock-btn, #add-menu .dock-btn { flex: none; width: 66px; height: 54px; align-content: center; gap: 5px; border-radius: 27px; }
@@ -1299,10 +1310,39 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #add-menu .dock-btn[aria-checked=true] { background: var(--hover); }
   #add-menu .dock-btn.over { background: var(--ink-fill); color: var(--on-ink); }
   @keyframes add-menu { from { opacity: 0; transform: translate(-50%, 34px) scale(.6); } }
-  #dock[data-mode=pick] .dock-btn.main .dock-label { display: none; }
-  #dock[data-mode=pick] .dock-btn.main { border-radius: 25px; }
+  /* 選到東西：浮在它旁邊的一排，跟底部的新增分開 */
+  #pick-bar:not([hidden]) { display: flex; position: absolute; z-index: 11; left: 0; top: 0; padding: 4px; border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: saturate(190%) blur(22px); backdrop-filter: saturate(190%) blur(22px); box-shadow: var(--glass-edge); animation: pick-in .14s ease-out; }
+  #pick-bar .dock-btn { flex: none; width: 54px; height: 48px; align-content: center; gap: 4px; border-radius: 24px; }
+  #pick-bar svg.i { width: 21px; height: 21px; }
+  @keyframes pick-in { from { opacity: 0; } }
+  #pick-tag:not([hidden]) { display: grid; place-items: center; position: absolute; z-index: 10; left: 50%; bottom: calc(86px + var(--safe-b)); height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--surface)); transform: translateX(-50%); pointer-events: none; }
+  #pick-scrim:not([hidden]) { display: block; position: absolute; z-index: 15; inset: 0; }
+  #pick-menu:not([hidden]) { display: block; position: absolute; z-index: 16; width: 212px; max-height: calc(100% - 16px); overflow-y: auto; padding: 6px; border-radius: 24px; background: var(--surface); box-shadow: var(--dock-shadow), 0 18px 50px -12px rgba(0, 0, 0, .35); animation: pick-menu .16s ease-out; }
+  #pick-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 14px; border-radius: 18px; font-size: 16px; color: var(--text); text-align: left; }
+  #pick-menu button:active { background: var(--hover); }
+  #pick-menu button.danger { color: var(--danger); }
+  #pick-menu svg.i { width: 21px; height: 21px; stroke-width: 1.8; }
+  #pick-menu hr { margin: 5px 14px; border: 0; border-top: 1px solid var(--border); }
+  @keyframes pick-menu { from { opacity: 0; transform: scale(.94); } }
+  /* 調樣式的矮面板 */
+  #sheet-scrim.clear:not([hidden]) { background: none; }
+  #sheet.panel:not([hidden]) { inset: auto 8px calc(8px + var(--safe-b)) 8px !important; width: auto; padding: 8px 14px 12px; border-radius: 30px; box-shadow: var(--dock-shadow), 0 18px 50px -12px rgba(0, 0, 0, .4); }
+  #sheet.panel.above:not([hidden]) { inset: calc(58px + env(safe-area-inset-top, 0px)) 8px auto 8px !important; }
+  #sheet.panel .sheet-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .panel-row { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+  .panel-label { flex: none; width: 32px; font-size: 13px; color: var(--muted); }
+  .panel-row .sheet-swatches { flex: 1; min-width: 0; display: flex; gap: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+  .panel-row .m-swatch { flex: none; width: 40px; }
+  .panel-row .m-swatch::before { width: 30px; height: 30px; }
+  .panel-row .segments { flex: 1; min-width: 0; }
+  .panel-row .segments button { min-height: 38px; font-size: 14px; }
+  .panel-row .m-range { min-width: 0; }
+  .m-bold { font-weight: 700; font-size: 18px; }
+  .m-bold[aria-pressed=true] { background: var(--ink-fill); color: var(--on-ink); }
   /* 打字時貼著鍵盤，整條寬 */
   #dock[data-mode=type] { left: 0; right: 0; bottom: 0; max-width: none; transform: none; justify-content: space-between; padding: 4px 8px; border-radius: 0; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--border); }
+  /* 鍵盤沒開（外接鍵盤、鍵盤收起來）時工具列在螢幕最底：避開 iPhone 的橫條和圓角 */
+  :root:not([data-keyboard]) #dock[data-mode=type] { padding: 4px 16px calc(4px + var(--safe-b)); }
   #dock[data-mode=type] .dock-btn.main { width: 56px; height: 38px; }
   #dock[data-mode=type] .dock-btn { height: 44px; }
 
@@ -1349,10 +1389,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   .segments { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--chip); }
   .segments button { flex: 1; min-height: 42px; border-radius: 11px; font-size: 15px; }
   .segments button[aria-pressed=true] { background: var(--surface); font-weight: 650; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
-  .m-width { display: flex; align-items: center; gap: 14px; height: 52px; }
   .m-range { flex: 1; height: 44px; accent-color: var(--accent-fill); }
-  .m-size { display: flex; align-items: center; gap: 10px; height: 52px; }
-  .m-size .m-range { min-width: 0; }
   .m-stepper { flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--chip); font-size: 22px; line-height: 1; }
   .m-value { flex: none; min-width: 34px; text-align: right; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .m-dot { flex: none; width: var(--d, 4px); height: var(--d, 4px); margin: 0 calc((44px - var(--d, 4px)) / 2); border-radius: 50%; }
@@ -1384,6 +1421,6 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
 /* 手機設定了「減少透明度」就用實心 */
 @media (max-width: 767px) and (prefers-reduced-transparency: reduce) { #dock { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } }
-@media (prefers-reduced-motion: reduce) { #sheet, #add-menu, #menu, dialog, #appearance-panel { animation: none !important; } .dock-btn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #sheet, #add-menu, #pick-bar, #pick-menu, #menu, dialog, #appearance-panel { animation: none !important; } .dock-btn { transition: none; } }
 
 .pg-icon svg.i { display: block; width: 16px; height: 16px; margin: 0 auto; color: var(--muted); stroke-width: 1.8; }

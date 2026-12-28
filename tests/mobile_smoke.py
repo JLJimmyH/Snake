@@ -11,7 +11,20 @@ with sync_playwright() as pw:
     page = context.new_page(); page.set_default_timeout(8000); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
     cdp = context.new_cdp_session(page)
     def touch(kind, *points): cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(points)]})
-    def dock(label): page.locator(f'#dock [aria-label="{label}"]').tap()
+    # 選到東西：常用的在浮動列，其他在「更多」
+    MENU = {'編輯': '編輯文字', '全寬': '改成全寬', '半寬': '改成半寬', '變便條': '變成便條', '移出': '移出這一組', '解散': '解散這一組'}
+    BAR = {'顏色': '樣式', '文字': '樣式', '刪除': '刪除', '複製': '複製', '刪除整組': '刪除整組'}
+    def dock(label):
+        if PICK().is_visible() and label == '完成': page.wait_for_timeout(350); clear(); return
+        if PICK().is_visible() and label in MENU: page.locator('#pick-bar [aria-label="更多"]').tap(); page.locator('#pick-menu button', has_text=MENU[label]).tap(); return
+        if PICK().is_visible() and label in BAR: page.locator(f'#pick-bar [aria-label="{BAR[label]}"]').tap(); return
+        page.locator(f'#dock [aria-label="{"樣式" if label in ("顏色", "文字") else label}"]').tap()
+    PICK = lambda: page.locator('#pick-bar')
+    def spot(): return page.evaluate("()=>{const v=document.querySelector('#viewport').getBoundingClientRect();for(let y=v.top+12;y<v.bottom-130;y+=10)for(let x=8;x<v.right-6;x+=10){const e=document.elementFromPoint(x,y),b=document.querySelector('.sel-box:not([hidden])')?.getBoundingClientRect();if(e?.closest('#viewport')&&!e.closest('.item,button,#nav')&&!(b&&x>b.left-4&&x<b.right+4&&y>b.top-4&&y<b.bottom+4))return [x,y]}}")
+    def clear(): page.touchscreen.tap(*spot()); expect(PICK()).to_be_hidden()
+    def mode(name):
+        if name == 'pick': expect(PICK()).to_be_visible(); return
+        expect(page.locator('#dock')).to_have_attribute('data-mode', name); expect(PICK()).to_be_hidden()
     def add(label):
         if label in ('手寫', '圖片'): dock(label); return
         main = page.locator('.dock-add')
@@ -21,7 +34,6 @@ with sync_playwright() as pw:
     def loose():
         page.wait_for_timeout(650); at = page.evaluate("()=>{const v=document.querySelector('#viewport').getBoundingClientRect();for(let y=v.top+12;y<v.bottom-110;y+=12)for(let x=10;x<v.right-8;x+=12){const e=document.elementFromPoint(x,y);if(e?.closest('#viewport')&&!e.closest('.item,button,.nav-btn,#nav'))return [x,y]}}")
         page.touchscreen.tap(*at); expect(page.locator('.group-box')).to_be_hidden()
-    def mode(name): expect(page.locator('#dock')).to_have_attribute('data-mode', name)
     def items(): return page.evaluate(ITEMS)
     def cards(): return [i for i in items() if i.get('card')]
     def close_sheet(): page.locator('#sheet-scrim').tap(position={'x': 200, 'y': 40}); expect(page.locator('#sheet')).to_be_hidden()
@@ -106,7 +118,7 @@ with sync_playwright() as pw:
     add('文字'); dock('完成'); mode('home'); got = items(); assert len(got) == 2 and not got[0].get('card') and not got[0].get('fill') and got[1]['card'], got
     T, N = page.locator('.text-item').nth(0).bounding_box(), page.locator('.text-item').nth(1).bounding_box()
     assert T['x'] >= 0 and T['x'] + T['width'] <= 390 and T['height'] > 45 and abs(T['x'] + T['width'] / 2 - 195) < 6, (T, N); apart(8); still()
-    page.locator('.text-item').nth(0).tap(); mode('pick'); fits(); dock('顏色'); expect(page.locator('#sheet .sheet-label').first).to_have_text('文字'); page.locator('#sheet .m-swatch').nth(2).tap(); close_sheet(); assert items()[0]['color'] == '#dc2626'
+    page.locator('.text-item').nth(0).tap(); mode('pick'); fits(); dock('樣式') if PICK().is_hidden() else dock('顏色'); expect(page.locator('#sheet .panel-label')).to_have_text(['底色', '文字', '大小', '字體']); page.locator('#sheet .panel-row').nth(1).locator('.m-swatch').nth(2).tap(); close_sheet(); assert items()[0]['color'] == '#dc2626'
     dock('編輯'); page.keyboard.press('End'); page.keyboard.type('\n再一行\n再一行\n再一行'); dock('完成'); page.wait_for_timeout(100)
     apart(8)
     # 打字中調文字大小、顏色：面板打開時不在打字（鍵盤收起，不會蓋住面板），關掉後回到原本的游標位置；還沒打字的新便條不會不見
@@ -131,7 +143,7 @@ with sync_playwright() as pw:
     dock('文字'); size = page.locator('#sheet .m-range'); r = size.bounding_box(); page.locator('#sheet [aria-label="放大文字"]').tap(); assert items()[0]['size'] == t['size'] + 1
     touch('touchStart', (r['x'] + 20, r['y'] + 22)); [touch('touchMove', (r['x'] + 20 + 7 * k, r['y'] + 22)) for k in range(1, 11)]; touch('touchEnd'); big = items()[0]; assert big['size'] > 30 and big['w'] == n['w'], big
     expect(page.locator('#sheet .m-value')).to_have_text(str(big['size'])); page.locator('#sheet [aria-label="縮小文字"]').tap(); assert items()[0]['size'] == big['size'] - 1; close_sheet()
-    undo = page.locator('#topbar [aria-label="復原"]'); undo.tap(); undo.tap(); assert items()[0]['size'] == t['size'] + 1, items()[0]; undo.tap(); undo.tap(); assert items()[0] == t; dock('完成') if page.locator('#dock').get_attribute('data-mode') == 'pick' else None
+    undo = page.locator('#topbar [aria-label="復原"]'); undo.tap(); undo.tap(); assert items()[0]['size'] == t['size'] + 1, items()[0]; undo.tap(); undo.tap(); assert items()[0] == t; clear() if PICK().is_visible() else None
     page.locator('.text-item').nth(0).tap(); dock('變便條'); assert items()[0]['card'] and items()[0]['w'] == 352; dock('完成'); mode('home'); fits()
     page.set_viewport_size({'width': 320, 'height': 640}); page.wait_for_timeout(100); r = page.locator('#dock').bounding_box(); assert r['x'] >= 0 and r['x'] + r['width'] <= 320, r; page.set_viewport_size({'width': 390, 'height': 844})
     print('PASS: plain text boxes line up like notes, and can become one')

@@ -1,4 +1,4 @@
-// 外觀：主題（跟隨系統或指定一個，每個主題屬於淺色或深色系列）與畫布顏色，記在這台裝置，不跟著筆記本走
+// 外觀：主題（跟隨系統或指定一個，每個主題屬於淺色或深色系列）、畫布顏色、底紋（點點、橫線、方格、空白）與底紋顏色，記在這台裝置，不跟著筆記本走
 // <html data-theme data-palette> 由 index.html 開頭的小段程式先設好，避免載入時先閃一下別的顏色
 import { isDark } from './color.js';
 
@@ -20,7 +20,11 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
   };
   let theme = loadTheme();
   let canvas = load('canvasColor', 'auto');
-  const picker = panel.querySelector('input[type=color]');
+  const PATTERNS = ['dots', 'lines', 'grid', 'none'];
+  const loadPattern = () => { const p = load('canvasPattern', 'dots'); return PATTERNS.includes(p) ? p : 'dots'; };
+  const loadPatternColor = () => { const c = load('patternColor', 'auto'); return /^#[0-9a-f]{6}$/i.test(c) ? c : 'auto'; };
+  let pattern = loadPattern(), patternColor = loadPatternColor();
+  const picker = panel.querySelector('input[type=color]:not(#pattern-color)'), patternPicker = panel.querySelector('#pattern-color');
   const meta = document.querySelector('meta[name=theme-color]');
 
   function apply() {
@@ -36,7 +40,8 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
     // 畫布上的文字與格點跟著畫布深淺，不是跟著主題（深色介面也可以配白紙）
     root.style.setProperty('--board', color);
     root.style.setProperty('--ink', darkCanvas ? '#dcdfe4' : '#3b3b3b');
-    root.style.setProperty('--dot', darkCanvas ? 'rgba(255, 255, 255, .16)' : 'rgba(0, 0, 0, .16)');
+    root.style.setProperty('--dot', patternColor !== 'auto' ? patternColor + (darkCanvas ? 'a6' : '8c') : darkCanvas ? 'rgba(255, 255, 255, .16)' : 'rgba(0, 0, 0, .16)');
+    board.vp.dataset.pattern = pattern;
     board.setCanvas(color);
     onCanvas?.();
 
@@ -47,6 +52,14 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
       b.setAttribute('aria-pressed', String(on));
     }
     picker.value = color;
+    for (const b of panel.querySelectorAll('[data-pattern]')) b.setAttribute('aria-pressed', String(b.dataset.pattern === pattern));
+    for (const b of panel.querySelectorAll('[data-pattern-color]')) {
+      const on = b.dataset.patternColor === patternColor;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    panel.querySelector('.pattern-colors').hidden = pattern === 'none';
+    if (patternColor !== 'auto') patternPicker.value = patternColor;
   }
 
   function close(restoreFocus = false) {
@@ -74,6 +87,12 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
     } else if (c) {
       canvas = c.dataset.canvas;
       save('canvasColor', canvas);
+    } else if (e.target.closest('[data-pattern]')) {
+      pattern = e.target.closest('[data-pattern]').dataset.pattern;
+      save('canvasPattern', pattern);
+    } else if (e.target.closest('[data-pattern-color]')) {
+      patternColor = e.target.closest('[data-pattern-color]').dataset.patternColor;
+      save('patternColor', patternColor);
     } else return;
     apply();
   });
@@ -81,6 +100,12 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
   picker.addEventListener('input', () => {
     canvas = picker.value;
     save('canvasColor', canvas);
+    apply();
+  });
+
+  patternPicker.addEventListener('input', () => {
+    patternColor = patternPicker.value;
+    save('patternColor', patternColor);
     apply();
   });
 
@@ -94,9 +119,10 @@ export function setupAppearance({ board, button, panel, onCanvas }) {
   matchMedia('(max-width: 767px)').addEventListener('change', apply);
   // 其他分頁改了設定也跟著換
   window.addEventListener('storage', e => {
-    if (e.key !== 'theme' && e.key !== 'canvasColor') return;
+    if (!['theme', 'canvasColor', 'canvasPattern', 'patternColor'].includes(e.key)) return;
     theme = loadTheme();
     canvas = load('canvasColor', 'auto');
+    pattern = loadPattern(); patternColor = loadPatternColor();
     apply();
   });
 

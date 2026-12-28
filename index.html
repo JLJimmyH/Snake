@@ -7,14 +7,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Snake Note</title>
 <!-- 版本：scripts/stamp.mjs 產生，不要手改 -->
-<meta name="build" content="3bac52fe36">
+<meta name="build" content="d5b1e8592f">
 <script type="importmap">
 {
   "imports": {
     "./js/ai-core.js": "./js/ai-core.js?v=a6e4606f5f",
     "./js/ai-ui.js": "./js/ai-ui.js?v=0cdc4d491b",
-    "./js/appearance.js": "./js/appearance.js?v=24a43f9a30",
-    "./js/board.js": "./js/board.js?v=5931648f08",
+    "./js/appearance.js": "./js/appearance.js?v=fb0bd0cac5",
+    "./js/board.js": "./js/board.js?v=f66fa9dd88",
     "./js/cloud-api.js": "./js/cloud-api.js?v=08c335940b",
     "./js/cloud-model.js": "./js/cloud-model.js?v=119f82e5d6",
     "./js/cloud.js": "./js/cloud.js?v=a255f0fb5b",
@@ -28,10 +28,10 @@
     "./js/input-mode.js": "./js/input-mode.js?v=35acee13a1",
     "./js/library.js": "./js/library.js?v=c158dd8755",
     "./js/local-file.js": "./js/local-file.js?v=f1066bec4e",
-    "./js/main.js": "./js/main.js?v=9f6dff9547",
+    "./js/main.js": "./js/main.js?v=b02d30f975",
     "./js/markdown.js": "./js/markdown.js?v=48793a922b",
     "./js/minimap.js": "./js/minimap.js?v=906cff3b48",
-    "./js/mobile-ui.js": "./js/mobile-ui.js?v=099e48529a",
+    "./js/mobile-ui.js": "./js/mobile-ui.js?v=fe17513b86",
     "./js/notebook-core.js": "./js/notebook-core.js?v=569e245116",
     "./js/notebook-ui.js": "./js/notebook-ui.js?v=6c47e3a66b",
     "./js/search.js": "./js/search.js?v=48071fa493",
@@ -39,12 +39,12 @@
     "./js/shortcuts.js": "./js/shortcuts.js?v=8f44b92950",
     "./js/tabs.js": "./js/tabs.js?v=6f8711a231",
     "./js/vendor/fflate.js": "./js/vendor/fflate.js?v=89c01a7364",
-    "./js/build.js": "./js/build.js?v=9c8e8ca0f0"
+    "./js/build.js": "./js/build.js?v=4ef039c993"
   }
 }
 </script>
 <!-- /版本 -->
-<link rel="stylesheet" href="css/style.css?v=aeb92b291f">
+<link rel="stylesheet" href="css/style.css?v=95e3f5f702">
 <script>
   // 在畫面出來前套用主題，避免先閃一下別的顏色；之後由 js/appearance.js 接手
   // theme 存 'system' 或主題名稱；舊版存 light／dark，主題另外存在 lightPalette／darkPalette
@@ -403,6 +403,25 @@
     <button class="swatch" data-canvas="#23302a" style="--c:#23302a" title="黑板綠" aria-label="黑板綠" aria-pressed="false"></button>
   </div>
   <label class="brush-color">自訂顏色<input type="color" value="#ffffff" aria-label="畫布自訂顏色"></label>
+  <span class="palette-heading">底紋</span>
+  <div class="patterns" role="group" aria-label="底紋">
+    <button data-pattern="dots" aria-pressed="false"><i></i>點點</button>
+    <button data-pattern="lines" aria-pressed="false"><i></i>橫線</button>
+    <button data-pattern="grid" aria-pressed="false"><i></i>方格</button>
+    <button data-pattern="none" aria-pressed="false"><i></i>空白</button>
+  </div>
+  <div class="pattern-colors" role="group" aria-label="底紋顏色">
+    <div class="palette-swatches">
+    <button class="swatch" data-pattern-color="auto" style="--c:linear-gradient(135deg, #b9bdc4 50%, #6b7280 50%)" title="自動" aria-label="底紋顏色：自動" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#8e8e93" style="--c:#8e8e93" title="灰" aria-label="底紋顏色：灰" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#4f8df7" style="--c:#4f8df7" title="藍" aria-label="底紋顏色：藍" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#3aa76d" style="--c:#3aa76d" title="綠" aria-label="底紋顏色：綠" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#ee8a3a" style="--c:#ee8a3a" title="橘" aria-label="底紋顏色：橘" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#e4668f" style="--c:#e4668f" title="粉紅" aria-label="底紋顏色：粉紅" aria-pressed="false"></button>
+    <button class="swatch" data-pattern-color="#8b6cf0" style="--c:#8b6cf0" title="紫" aria-label="底紋顏色：紫" aria-pressed="false"></button>
+    </div>
+    <label class="brush-color">自訂底紋顏色<input type="color" id="pattern-color" value="#8e8e93" aria-label="自訂底紋顏色"></label>
+  </div>
   <p class="popover-note">深色畫布上，太暗的筆跡會改用亮色顯示，原本的顏色不變。</p>
 </div>
 
@@ -479,6 +498,6 @@
   <textarea id="ai-request" rows="2" aria-label="想要 AI 做什麼" placeholder="想要 AI 做什麼（交給 AI 用，可以不填）"></textarea>
   <p class="export-actions"><button id="ai-copy" class="collab-primary">✨ 複製給 AI</button><button id="export-image" class="chip">🖼 複製圖片</button><button id="export-pdf" class="chip">📄 匯出 PDF</button></p>
 </dialog>
-<script type="module" src="js/main.js?v=9f6dff9547"></script>
+<script type="module" src="js/main.js?v=b02d30f975"></script>
 </body>
 </html>

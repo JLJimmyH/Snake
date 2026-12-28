@@ -5,6 +5,7 @@ import { isDark, readableInk } from './color.js';
 import { renderMarkdown, sourceOffset, toggleTask, blockSource } from './markdown.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
+const MENU_HOLD = 550;  // 手機按住多久出現選單（毫秒）
 const MIN_S = 0.1, MAX_S = 8, GRID = 24, HISTORY = 100;
 const SNAP_PX = 8;      // 吸附距離（螢幕像素）
 const PALM_GRACE = 300; // 觸控筆離開後這段時間（毫秒）內的觸控仍當成手掌
@@ -278,7 +279,7 @@ export class Board {
     this.pointers.clear();
     this.editing = null;
     this.cropping = null;
-    this.openGroup = this.inkId = null;
+    this.openGroup = this.inkId = this.typingFrom = this.autoView = null;
     this._dragHandle(null);
     this.sel = new Set();
     this.items = doc?.items ?? [];
@@ -408,6 +409,8 @@ export class Board {
     this._flushLive();
     this.commitText();
     this.endCrop();
+    // 選到東西再按手寫：畫的加到那一組
+    if ((t === 'pen' || t === 'hl') && this.touchEdit && this.tool === 'select' && this.sel.size) { this._adopt(); this.cb.onChange?.(); }
     this.tool = t;
     if (t === 'pen' || t === 'hl') this.lastBrush = t;
     if (t === 'select' || t === 'text') this.inkId = null;
@@ -609,6 +612,11 @@ export class Board {
     });
   }
 
+  // 便條變回一般文字：拿掉底色，寬度不變
+  toText() {
+    this._styleText(it => { delete it.card; delete it.fill; });
+  }
+
   setTextStyle(key, value) {
     this._styleText(it => { if (value) it[key] = value; else delete it[key]; });
   }
@@ -745,11 +753,32 @@ export class Board {
     return !it.group || it.group === whole || it.group === inside ? this._unitIds(it) : this._groupItems(it.group).map(o => o.id);
   }
 
-  // 新增的東西加進剛才那一組；那一組已經滑出畫面就另外開一組，不會加到看不見的地方
+  // 接下來新增的會跟誰同一組：選到的東西（一個，或同一組的），沒選就是剛才那一組；沒有就是空的。
+  // 剛才那一組已經滑出畫面就不算，不會加到看不見的地方
+  joinItems() {
+    if (!this.touchEdit || this.readOnly) return [];
+    if (this.sel.size) {
+      const { units, whole, inside } = this.groupState();
+      return units === 1 || whole || inside ? this.items.filter(it => this.sel.has(it.id)) : [];
+    }
+    const open = this._groupItems(this.openGroup), b = this._union(open.map(it => it.id)), v = this.viewBounds();
+    return b && b.x <= v.x1 && b.x + b.w >= v.x0 && b.y <= v.y1 && b.y + b.h >= v.y0 ? open : [];
+  }
+
+  // 要新增東西了：接在選到的東西後面。還沒有組的就先給它一個組。回傳選到的東西（給新東西找旁邊的位置用）
+  _adopt() {
+    const host = this.joinItems(), picked = this.sel.size > 0;
+    this.openGroup = host[0]?.group ?? null;
+    if (picked && host.length && !this.openGroup) {
+      this.openGroup = uid();
+      for (const it of host) this._own(it.id).group = this.openGroup;
+    }
+    return picked && host.length ? this._union(host.map(it => it.id)) : null;
+  }
+
   _join(item) {
     if (!this.touchEdit) return item;
-    const b = this._union(this._groupItems(this.openGroup).map(it => it.id)), v = this.viewBounds();
-    if (b && (b.x > v.x1 || b.x + b.w < v.x0 || b.y > v.y1 || b.y + b.h < v.y0)) this.openGroup = null;
+    if (!this.joinItems().length && !this.sel.size && this._groupItems(this.openGroup).length) this.openGroup = null;
     item.group = this.openGroup ??= uid();
     if (item.type === 'stroke') item.ink = this.inkId ??= uid();
     return item;
@@ -924,17 +953,19 @@ export class Board {
   // 新東西放哪裡：畫面中央（或 near），那裡有東西就放最近的空位，優先對齊旁邊的物件。只決定位置，不移動畫布。
   // 手機要扣掉底部工具列，打字時還有鍵盤：先找鍵盤上面看得到的範圍，跳出鍵盤時畫布才不用跟著捲；
   // 那裡滿了就用整個畫面，再滿就排到最下面，接連新增才不會一張蓋一張
-  _freeSpot(w, h, near = null) {
-    if (this.touchEdit && !near) return this._spot(w, h, null, Math.max(90, this.keyboardH + 60)) ?? this._spot(w, h, null, 90) ?? this._spot(w, h, null, 90, true);
+  // host：加到選到的東西那一組，優先放在它下面
+  _freeSpot(w, h, near = null, host = null) {
+    const want = host && { x: host.x, y: host.y + host.h + NOTE.gap };
+    if (this.touchEdit && !near) return this._spot(w, h, null, Math.max(90, this.keyboardH + 60), false, want) ?? this._spot(w, h, null, 90, false, want) ?? this._spot(w, h, null, 90, true, want);
     return this._spot(w, h, near, this.touchEdit ? 90 : 0, true);
   }
 
   // below：底部不能用的高度（螢幕 px）。last：真的沒有空位也要給一個位置
-  _spot(w, h, near, below, last = false) {
+  _spot(w, h, near, below, last = false, hint = null) {
     const { x, y, s } = this.view, margin = 8;
     const width = this.vp.clientWidth, height = Math.max(h * s + margin * 2, this.vp.clientHeight - below);
     const x0 = (margin - x) / s, y0 = (margin - y) / s, x1 = Math.max(x0, (width - margin - x) / s - w), y1 = Math.max(y0, (height - margin - y) / s - h);
-    const want = near ?? { x: (width / 2 - x) / s - w / 2, y: (height / 2 - y) / s - h / 2 };
+    const want = near ?? hint ?? { x: (width / 2 - x) / s - w / 2, y: (height / 2 - y) / s - h / 2 };
     // 對齊格子後可能剛好超出畫面幾 px（例如 360 寬手機上的全寬文字框），拉回來，不然每個空位都會被當成放不下
     const center = { x: clamp(grid(want.x), x0, x1), y: grid(want.y) }, gap = NOTE.gap - 1;
     const v = this.viewBounds(), around = [], ink = [];
@@ -977,7 +1008,7 @@ export class Board {
     if (this.readOnly) return;
     this.commitText();
     this._stopAnim();
-    const at = this._freeSpot(w, card ? 52 : 32), before = this._snap();
+    const before = this._snap(), host = this.touchEdit ? this._adopt() : null, at = this._freeSpot(w, card ? 52 : 32, null, host);
     const item = this._join({ id: uid(), type: 'text', ...at, w, ...look, ...(card ? { card, fill } : {}), text });
     this.items.push(item);
     this._mount(item);
@@ -1328,6 +1359,7 @@ export class Board {
 
   async addImage(file, position = null) {
     if (this.readOnly) return;
+    if (this.touchEdit && this.sel.size) this._adopt();
     const { blob, w, h: ih } = await prepareImage(file);
     const blobId = uid();
     await db.put('blobs', blob, blobId);
@@ -1545,13 +1577,34 @@ export class Board {
     else if (r.top < vr.top + m) dy = vr.top + m - r.top;
     if (r.right > vr.right - side) dx = vr.right - side - r.right;
     else if (r.left < vr.left + side) dx = vr.left + side - r.left;
-    if (dx || dy) this.setView(this.view.x + dx, this.view.y + dy, this.view.s);
+    if (!dx && !dy) return;
+    // 記住自己移到哪裡：打完字沒被手動移動過的話，會回到原本的位置（見 _returnView）
+    this.autoView = { x: this.view.x + dx, y: this.view.y + dy, s: this.view.s };
+    if (this.touchEdit && Math.hypot(dx, dy) > 30) this.animateView(this.autoView.x, this.autoView.y, this.autoView.s);  // 移得多就滑過去，才看得出往哪裡動
+    else this.setView(this.autoView.x, this.autoView.y, this.autoView.s);
+  }
+
+  // 為了讓出鍵盤而移動的畫布，打完字移回去，不會在無限畫布上迷路。
+  // 使用者自己移動過、或移回去會看不到剛才打字的東西（新增在畫面外的），就留在原地
+  _returnView(id) {
+    const from = this.typingFrom, auto = this.autoView;
+    this.typingFrom = this.autoView = null;
+    if (!this.touchEdit || !from || !auto || this.view.s !== from.s || (!this.anim && ['x', 'y'].some(k => Math.abs(this.view[k] - auto[k]) > 1))) return;
+    const item = this._item(id), b = item && this._box(item);
+    if (b && ((b.y + b.h) * from.s + from.y < 24 || b.y * from.s + from.y > (this.fullHeight ?? this.vp.clientHeight) - 120)) return;
+    if (document.hidden) this.setView(from.x, from.y, from.s);  // 正要離開：直接歸位，下次打開才在原本的地方
+    else this.animateView(from.x, from.y, from.s);
   }
 
   // ---------- events ----------
   _bind() {
     const vp = this.vp;
     vp.addEventListener('pointerdown', e => this._down(e));
+    // 手機長按：iPhone 會自己去選旁邊的字，或跑到最近的文字框開始打字。畫布的手勢都由 pointer 事件處理，
+    // 所以擋掉系統的；正在打字的文字框要能長按移動游標、選字，按鈕（複製程式碼）要能點，留給系統
+    vp.addEventListener('touchstart', e => {
+      if (this.touchEdit && e.cancelable && !e.target.closest('button:not(.sel-handle)') && !this.typingIn(e.target)) e.preventDefault();
+    }, { passive: false });
     vp.addEventListener('pointermove', e => this._move(e));
     vp.addEventListener('pointerup', e => this._up(e));
     vp.addEventListener('pointercancel', e => this._up(e));
@@ -1814,7 +1867,10 @@ export class Board {
       const w = this.toWorld(e.clientX, e.clientY);
       let dx = w.x - a.start.x, dy = w.y - a.start.y;
       if (!a.moved && Math.hypot(dx, dy) * this.view.s < 6) return;
-      if (!a.moved) this._beginMove(a);
+      if (!a.moved) {
+        if (a.menuFrom) { this.setSelection(a.menuFrom); this.cb.onHold?.(null); }
+        this._beginMove(a);
+      }
       [dx, dy] = this._snapMove(a, dx, dy, e);
       this._applyMove(a, dx, dy);
     } else if (a.kind === 'transform') {
@@ -1865,6 +1921,7 @@ export class Board {
         break;
       case 'move':
         if (a.moved) this._finishMove(a);
+        else if (a.menuFrom) break;  // 長按選單已經開了
         else if (a.link) this._openLink(a.link);
         else if (!a.picked) {
           const only = this.sel.size === 1 && this._item([...this.sel][0]);
@@ -2129,6 +2186,7 @@ export class Board {
     if (x0 === Infinity) {
       this.selBounds = null;
       this.selBox.hidden = true;
+      this.cb.onSelBox?.();
       return;
     }
     // 選取框在螢幕上至少 44px，細筆跡的把手才不會擠在一起、手指點框內不會誤觸把手
@@ -2142,6 +2200,7 @@ export class Board {
     this.selBox.toggleAttribute('data-group', !!whole);
     this._placeSelBox(0, 0);
     this.selBox.hidden = !!this.cropping;
+    this.cb.onSelBox?.();
   }
 
   _placeSelBox(dx, dy) {
@@ -2282,11 +2341,25 @@ export class Board {
   }
 
   _startMove(base, w) {
-    this.action = { ...base, kind: 'move', before: this._snap(), start: w, moved: false, dx: 0, dy: 0 };
+    const a = this.action = { ...base, kind: 'move', before: this._snap(), start: w, moved: false, dx: 0, dy: 0 };
+    if (!this.touchEdit || base.ptype !== 'touch') return;
+    clearTimeout(this.menuTimer);
+    this.menuTimer = setTimeout(() => this._holdMenu(a), MENU_HOLD - (performance.now() - this.downAt));
+  }
+
+  // 手機：按住不動＝手指下那個東西的選單；接著移動手指就收起選單，照原本選的（整組）搬移
+  _holdMenu(a) {
+    if (this.action !== a || a.moved) return;
+    const hit = this._hitsAt(a.start)[0];
+    if (!hit) return;
+    a.menuFrom = [...this.sel];
+    this.setSelection(this._unitIds(hit));
+    this.cb.onHold?.(this.lastPointer);
   }
 
   _beginMove(a) {
     a.moved = true;
+    this.cb.onSelBox?.();
     this.groupBox.hidden = true;  // 放開再重新圈
     a.targets = this._snapTargets(this.sel);
     a.mb = this._union(this.sel);
@@ -2556,6 +2629,7 @@ export class Board {
     if (performance.now() < (this.noFocusUntil ?? 0)) { e.target.blur(); return; }
     setTimeout(() => this.revealCaret(), 350); // 等手機鍵盤動畫
     const id = el.dataset.id;
+    this.typingFrom ??= { ...this.view };
     if (this.editing?.id === id) return;
     const before = this._snap();
     const item = this._own(id);
@@ -2593,6 +2667,7 @@ export class Board {
     if (!ed || e.target.closest?.('.text-item')?.dataset.id !== ed.id) return;
     this.editing = null;
     delete this.vp.dataset.editing;
+    if (this.keepEmpty !== ed.id) this._returnView(ed.id);  // 打開樣式面板只是暫停，等真的打完再移回去
     const added = this.editSel === ed.id;
     this.editSel = null;
     const text = e.target.innerText.replace(/\n+$/, '');
