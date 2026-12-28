@@ -13,9 +13,10 @@ with sync_playwright() as pw:
     def touch(kind, *points): cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(points)]})
     def dock(label): page.locator(f'#dock [aria-label="{label}"]').tap()
     def add(label):
+        if label in ('手寫', '圖片'): dock(label); return
         main = page.locator('.dock-add')
         if main.get_attribute('aria-label') == '新增' + label: main.tap()
-        else: page.locator('.dock-more').tap(); page.locator('#add-menu button', has_text=label).tap()
+        else: box = main.bounding_box(); touch('touchStart', (box['x'] + 30, box['y'] + 25)); page.wait_for_timeout(700); touch('touchEnd'); page.locator('#add-menu button', has_text=label).tap()
     # 結束正在加東西的那一組：之後的東西不會自動跟前面的成一組
     def loose():
         page.wait_for_timeout(650); at = page.evaluate("()=>{const v=document.querySelector('#viewport').getBoundingClientRect();for(let y=v.top+12;y<v.bottom-110;y+=12)for(let x=10;x<v.right-8;x+=12){const e=document.elementFromPoint(x,y);if(e?.closest('#viewport')&&!e.closest('.item,button,.nav-btn,#nav'))return [x,y]}}")
@@ -138,7 +139,7 @@ with sync_playwright() as pw:
     # 7. 手寫、更多、設定、選單都從下面出來
     add('手寫'); mode('draw'); fits(); touch('touchStart', (60, 560)); [touch('touchMove', (60 + 12 * k, 560 + 4 * k)) for k in range(1, 9)]; touch('touchEnd'); assert sum(i['type'] == 'stroke' for i in items()) == 1
     dock('筆'); expect(page.locator('#sheet')).to_contain_text('粗細'); page.locator('#sheet .m-swatch').nth(1).tap(); close_sheet(); dock('完成'); mode('home')
-    dock('搜尋'); expect(page.locator('#find-input')).to_be_focused(); page.keyboard.press('Escape')
+    page.locator('#topbar [aria-label="搜尋"]').tap(); expect(page.locator('#find-input')).to_be_focused(); page.keyboard.press('Escape')
     page.locator('.m-more').tap(); expect(page.locator('#sheet')).not_to_contain_text('搜尋'); expect(page.locator('#sheet')).not_to_contain_text('分享'); page.locator('#sheet .sheet-row', has_text='設定').tap()
     page.wait_for_timeout(350); panel = page.locator('#appearance-panel').bounding_box(); assert panel['x'] == 0 and panel['width'] == 390 and abs(panel['y'] + panel['height'] - 844) < 2, panel
     page.locator('#page-title').tap(position={'x': 5, 'y': 5}, force=True); page.wait_for_timeout(100)

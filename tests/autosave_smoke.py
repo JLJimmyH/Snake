@@ -39,7 +39,7 @@ with sync_playwright() as pw:
     box = page.locator('#dock [aria-label="完成"]').bounding_box()
     for _ in range(4): page.touchscreen.tap(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2); page.wait_for_timeout(120)
     page.wait_for_timeout(700); assert has(page, '剛打的'); expect(page.locator('#dock [aria-label="復原"]')).to_have_count(0)
-    if page.locator('#find-bar').is_visible(): page.keyboard.press('Escape')
+    if page.locator('#find-input').is_visible(): page.keyboard.press('Escape')
     top(page, '復原').tap(); page.wait_for_timeout(700); assert not has(page, '剛打的') and has(page, '先前'); top(page, '重做').tap(); page.wait_for_timeout(700); assert has(page, '剛打的')
     print('PASS: undo and redo sit at the top, nothing at the bottom undoes')
 

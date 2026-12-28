@@ -1,5 +1,5 @@
 // 手機版面（寬度 767px 以下）：常用的動作放在拇指按得到的底部，一次只出現現在用得到的那幾個。
-//   平常：搜尋、新增（按一下＝再加一個上次的種類，按住或往上拖＝選便條、文字、手寫、圖片）
+//   平常：圖片、文字或便條（點一下＝再加一個上次的，往上撥＝換另一種）、手寫
 //   選到東西：那個東西能做的事（編輯、顏色、寬度、複製、刪除…）
 //   手寫：筆、螢光筆、橡皮擦、套索、顏色與粗細
 //   打字：待辦、項目、標題、粗體、文字、顏色，貼在鍵盤上面
@@ -17,7 +17,6 @@ const ICONS = {
   lasso: '<path d="M7 22a5 5 0 01-2-4"/><path d="M3.3 14A6.8 6.8 0 012 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 01-5-1"/><circle cx="5" cy="16" r="2"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 00-2.8 0L6 21"/>',
   note: '<path d="M5 4h14a1 1 0 011 1v9l-6 6H5a1 1 0 01-1-1V5a1 1 0 011-1z"/><path d="M20 14h-5a1 1 0 00-1 1v5"/>',
-  up: '<path d="M7 14l5-5 5 5"/>',
   group: '<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
   ungroup: '<rect x="3.5" y="3.5" width="8.5" height="8.5" rx="1.5"/><rect x="12" y="12" width="8.5" height="8.5" rx="1.5" stroke-dasharray="2.6 2.4"/>',
   leave: '<path d="M13 4H6a1 1 0 00-1 1v14a1 1 0 001 1h7"/><path d="M10 12h10M16.5 8.5L20 12l-3.5 3.5"/>',
@@ -70,29 +69,33 @@ export function setupMobile({ board, actions }) {
     button.addEventListener('click', run);
     return button;
   });
-  $('#topbar').append(undo, redo, more);
+  const find = el('button', 'icon-btn m-step m-find');
+  find.innerHTML = icon('search'); find.setAttribute('aria-label', '搜尋'); find.title = '搜尋';
+  find.addEventListener('click', () => actions.find());
+  $('#topbar').append(find, undo, redo, more);
 
   // ---------- 新增 ----------
-  // 選單由下往上排，最靠近手指的是便條
+  // 底部三顆一樣寬：圖片、文字或便條、手寫。中間那顆點一下＝再加一個上次的；
+  // 往上撥＝換另一種並新增，往左上、右上可以指定；按住不動＝打開選單慢慢點
   const KINDS = {
-    note: ['便條', 'note', () => board.addNote({ fill: actions.noteColor() })],
     text: ['文字', 'edit', () => board.addTextBox()],
-    draw: ['手寫', 'pen', () => actions.tool(lastBrush)],
-    image: ['圖片', 'image', () => actions.image()],
+    note: ['便條', 'note', () => board.addNote({ fill: actions.noteColor() })],
   };
-  const HOLD = 500, PULL = 16;  // 按多久、往上拖多遠算是要選；一般人點一下也可能按到 350 毫秒
+  // HOLD：一般人點一下也可能按到 350 毫秒，更久才算按住。PULL：開始往上撥；PICK：撥到這裡放開就新增，不用拖到選項上
+  const HOLD = 500, PULL = 12, PICK = 26, ASIDE = 14;
   let kind = 'note';
   try { const old = localStorage.getItem('snake-add'); if (Object.hasOwn(KINDS, old ?? '')) kind = old; } catch { /* ignore */ }
   const menu = el('div'), menuScrim = el('div');
   menu.id = 'add-menu'; menuScrim.id = 'add-scrim'; menu.hidden = menuScrim.hidden = true;
   menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '新增');
-  menu.append(...Object.entries(KINDS).reverse().map(([name, [label, glyph]]) => {
-    const button = el('button');
-    button.dataset.kind = name; button.innerHTML = icon(glyph); button.append(el('span', '', label));
+  const options = Object.entries(KINDS).map(([name, [label, glyph]]) => {
+    const button = el('button', 'dock-btn');
+    button.dataset.kind = name; button.innerHTML = icon(glyph); button.append(el('span', 'dock-label', label));
     button.setAttribute('role', 'menuitemradio');
     button.addEventListener('click', () => choose(name));
     return button;
-  }));
+  });
+  menu.append(...options);
   // 按住開選單、放開時，瀏覽器會補一個 click 給遮罩：不是從遮罩按下去的不算
   let armed = false;
   menuScrim.addEventListener('pointerdown', () => { armed = true; });
@@ -101,65 +104,67 @@ export function setupMobile({ board, actions }) {
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) closeMenu(); });
 
   const hover = target => {
-    for (const button of menu.children) {
+    for (const button of options) {
       if (button === target && !button.classList.contains('over')) navigator.vibrate?.(6);
       button.classList.toggle('over', button === target);
     }
   };
   function openMenu() {
-    for (const button of menu.children) button.setAttribute('aria-checked', String(button.dataset.kind === kind));
+    for (const button of options) button.setAttribute('aria-checked', String(button.dataset.kind === kind));
     hover(null);
     menu.hidden = menuScrim.hidden = false;
-    const main = $('#main').getBoundingClientRect(), at = dock.querySelector('.dock-add').getBoundingClientRect();
+    const main = $('#main').getBoundingClientRect(), add = dock.querySelector('.dock-add'), at = add.getBoundingClientRect();
     menu.style.left = at.left + at.width / 2 - main.left + 'px';
-    menu.style.bottom = main.bottom - at.top + 14 + 'px';
-    dock.querySelector('.dock-more')?.setAttribute('aria-expanded', 'true');
+    menu.style.bottom = main.bottom - dock.getBoundingClientRect().top + 8 + 'px';
+    add.setAttribute('aria-expanded', 'true');
     navigator.vibrate?.(10);
   }
-  function closeMenu() { menu.hidden = menuScrim.hidden = true; dock.querySelector('.dock-more')?.setAttribute('aria-expanded', 'false'); }
+  function closeMenu() { menu.hidden = menuScrim.hidden = true; dock.querySelector('.dock-add')?.setAttribute('aria-expanded', 'false'); }
   function choose(name) {
     kind = name;
     try { localStorage.setItem('snake-add', name); } catch { /* ignore */ }
     closeMenu(); drawn = ''; update();
-    // iPhone 不准用拖曳打開相簿：按鈕已經換成圖片，再按一下就好
-    if (name === 'image' && navigator.userActivation?.isActive === false) { actions.toast('再按一下選圖片'); return; }
     KINDS[name][2]();
   }
 
-  // 大的按鈕：點一下＝新增上次的種類；按住或往上拖＝打開選單，手指滑到哪個放開就新增哪個。右邊的小箭頭也能打開
-  function addButtons() {
-    const [label, glyph] = KINDS[kind], add = el('button', 'dock-btn main dock-add'), more = el('button', 'dock-btn dock-more');
-    add.innerHTML = icon(glyph) + '<i class="add-plus"></i>'; add.append(el('span', 'dock-label', label));
+  function addButton() {
+    const [label, glyph] = KINDS[kind], add = el('button', 'dock-btn main dock-add');
+    add.innerHTML = '<i class="add-more"></i>' + icon(glyph); add.append(el('span', 'dock-label', label));
     add.setAttribute('aria-label', '新增' + label); add.title = '新增' + label;
-    more.innerHTML = icon('up'); more.setAttribute('aria-label', '選擇要新增什麼'); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
-    more.addEventListener('click', () => menu.hidden ? openMenu() : closeMenu());
+    add.setAttribute('aria-haspopup', 'menu'); add.setAttribute('aria-expanded', 'false');
     let start = null, timer = 0, opened = false, target = null;
     const open = () => { clearTimeout(timer); opened = true; openMenu(); };
-    const over = event => document.elementFromPoint(event.clientX, event.clientY)?.closest('#add-menu button') ?? null;
+    // 手指指到哪一個：直接往上＝另一種（要現在這種的話點一下就好了），偏左、偏右＝那一邊
+    const aim = event => {
+      if (start.y - event.clientY < PICK) return null;
+      const aside = event.clientX - start.x;
+      return Math.abs(aside) > ASIDE ? options[aside < 0 ? 0 : 1] : options.find(button => button.dataset.kind !== kind);
+    };
     add.addEventListener('pointerdown', event => {
       if (event.button) return;
-      start = event.clientY; opened = false;
+      start = { x: event.clientX, y: event.clientY }; opened = false; target = null;
       try { add.setPointerCapture(event.pointerId); } catch { /* ignore */ }
       timer = setTimeout(open, HOLD);
     });
     add.addEventListener('pointermove', event => {
-      if (start === null) return;
-      if (!opened && start - event.clientY > PULL) open();
-      if (opened) hover(over(event));
+      if (!start) return;
+      if (!opened && start.y - event.clientY > PULL) open();
+      if (opened) hover(aim(event));
     });
     const end = event => {
       clearTimeout(timer);
-      if (start === null) return;
+      if (!start) return;
+      target = opened && event.type === 'pointerup' ? aim(event) : null;  // 沒往上撥：選單留著，可以再點
       start = null;
-      target = opened && event.type === 'pointerup' ? over(event) : null;  // 沒放在選項上：選單留著，可以再點
       setTimeout(() => { opened = false; }, 400);  // 放開後緊接著的 click 不算
       if (target && event.pointerType !== 'touch') choose(target.dataset.kind);
     };
     add.addEventListener('pointerup', end); add.addEventListener('pointercancel', end);
     add.addEventListener('touchend', () => { const picked = target; target = null; if (picked) choose(picked.dataset.kind); });
     add.addEventListener('contextmenu', event => event.preventDefault());
+    add.addEventListener('keydown', event => { if (event.key === 'ArrowUp') { event.preventDefault(); openMenu(); options[0].focus(); } });
     add.addEventListener('click', () => { if (!opened && menu.hidden) KINDS[kind][2](); });
-    return [add, more];
+    return add;
   }
 
   let history = [false, false], drawn = '', lastBrush = 'pen';
@@ -307,7 +312,7 @@ export function setupMobile({ board, actions }) {
   function openMore() {
     board.commitText();
     openSheet($('#page-title').value || '未命名', rows([
-      ...(board.readOnly ? [{ name: 'search', label: '搜尋', run: actions.find }] : []),  // 平常在底部工具列
+      ...(find.offsetParent ? [] : [{ name: 'search', label: '搜尋', run: actions.find }]),  // 平常在最上面，窄手機要顯示警告時才收進來
       ...(actions.share() ? [{ name: 'share', label: '分享', run: actions.share() }] : []),
       { name: 'export', label: '匯出', run: actions.exportPage },
       ...(board.readOnly ? [] : [{ name: 'paste', label: '貼上', run: actions.paste }]),
@@ -363,7 +368,7 @@ export function setupMobile({ board, actions }) {
         options, ['done', '完成', () => actions.tool('select'), { main: true }],
       ]];
     }
-    return ['home', [['search', '搜尋', actions.find], ['add', kind]]];
+    return ['home', [['image', '圖片', actions.image], ['add', kind], ['pen', '手寫', () => actions.tool(lastBrush)]]];
   }
 
   function update() {
@@ -380,7 +385,7 @@ export function setupMobile({ board, actions }) {
     dock.dataset.mode = mode;
     document.body.dataset.dock = mode;
     dock.replaceChildren(...items.flatMap(([name, label, run, { on, disabled, color, main, danger } = {}]) => {
-      if (name === 'add') return addButtons();
+      if (name === 'add') return addButton();
       const button = el('button', 'dock-btn' + (main ? ' main' : '') + (danger ? ' danger' : ''));
       button.innerHTML = name ? icon(name) : '<i class="dock-color"></i>';
       if (color) button.firstElementChild.style.background = color;

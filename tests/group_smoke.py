@@ -37,15 +37,25 @@ with sync_playwright() as pw:
     touch('touchStart', (x, y)); page.wait_for_timeout(350); expect(menu).to_be_hidden(); touch('touchEnd'); mode('type'); page.keyboard.type('甲'); dock('完成'); mode('home'); expect(ring).to_be_visible()
     touch('touchStart', (x, y)); page.wait_for_timeout(700); expect(menu).to_be_visible(); touch('touchEnd'); page.wait_for_timeout(500); expect(menu).to_be_visible(); assert len(items()) == 1
     tap(20, 300); expect(menu).to_be_hidden(); expect(ring).to_be_visible()   # 點旁邊只關選單，不結束這一組
-    touch('touchStart', (x, y)); touch('touchMove', (x, y - 20)); expect(menu).to_be_visible(); tx, ty = mid('#add-menu [data-kind=text]')
-    touch('touchMove', (tx, ty)); expect(page.locator('#add-menu [data-kind=text]')).to_have_class('over'); touch('touchEnd'); mode('type'); expect(menu).to_be_hidden(); page.keyboard.type('乙'); dock('完成')
-    expect(main).to_have_attribute('aria-label', '新增文字'); page.locator('.dock-more').tap(); expect(menu).to_be_visible(); menu.locator('button', has_text='手寫').tap(); mode('draw')
+    # 往上撥一小段就好，不用拖到選項上：直接往上＝另一種，偏右＝右邊那個；只撥一點點放開，選單留著
+    def flick(dx, dy, want):
+        x, y = mid('.dock-add'); touch('touchStart', (x, y)); [touch('touchMove', (x + dx * k / 4, y - dy * k / 4)) for k in range(1, 5)]
+        expect(menu).to_be_visible(); expect(page.locator('#add-menu .over')).to_have_text([want] if want else []); touch('touchEnd'); page.wait_for_timeout(150)
+    flick(0, 18, None); expect(menu).to_be_visible(); tap(20, 300); expect(menu).to_be_hidden()
+    flick(0, 32, '文字'); mode('type'); expect(menu).to_be_hidden(); page.keyboard.type('乙'); dock('完成'); expect(main).to_have_attribute('aria-label', '新增文字')
+    n = len(items()); flick(24, 32, '便條'); mode('type'); dock('完成'); expect(main).to_have_attribute('aria-label', '新增便條'); flick(-24, 32, '文字'); mode('type'); dock('完成'); assert len(items()) == n  # 沒打字不留空的
+    # 三顆一樣寬、整條不到螢幕的六成、中間那顆在正中央；搜尋在最上面
+    order = [page.locator(f'#dock [aria-label="{l}"]').bounding_box() for l in ('圖片', '新增文字', '手寫')]; assert len({round(b['width']) for b in order}) == 1 and all(b['width'] >= 48 and b['height'] >= 48 for b in order) and all(p['x'] + p['width'] <= q['x'] for p, q in zip(order, order[1:])), order
+    assert page.locator('#dock').bounding_box()['width'] < 360 * .6 and abs(order[1]['x'] + order[1]['width'] / 2 - 180) < 1, order; expect(page.locator('#topbar [aria-label="搜尋"]')).to_be_visible()
+    with page.expect_file_chooser(): dock('圖片')
+    dock('手寫'); mode('draw')
     for k in range(3): drag(60, 470 + 14 * k, 120, 6)
-    dock('完成'); mode('home'); expect(main).to_have_attribute('aria-label', '新增手寫')
+    dock('完成'); mode('home'); expect(main).to_have_attribute('aria-label', '新增文字')
     # 窄手機上全寬的文字框也會避開剛才的便條
     a, b = (page.locator(f'.text-item:has-text("{t}")').bounding_box() for t in '甲乙'); assert a['y'] + a['height'] <= b['y'] or b['y'] + b['height'] <= a['y'], (a, b); assert b['x'] >= 0 and b['x'] + b['width'] <= 360, b
-    page.reload(); ready(); expect(page.locator('.dock-add')).to_have_attribute('aria-label', '新增手寫')
-    print('PASS: the add button repeats the last kind; hold, pull up or the arrow opens the menu')
+    page.reload(); ready(); expect(main).to_have_attribute('aria-label', '新增文字')
+    page.evaluate("localStorage.setItem('snake-add','draw')"); page.reload(); ready(); expect(main).to_have_attribute('aria-label', '新增便條')  # 舊版記的手寫：回到便條
+    print('PASS: the add button repeats the last kind; a short flick up switches it, holding opens the menu')
 
     # 2. 接連新增的是一組，三筆算同一次手寫；重新整理後還是一組。點一下選整組，拖動一起走；再點一下只選一個，只有它動
     got = items(); assert len(got) == 5 and len({i['group'] for i in got}) == 1 and len({i['ink'] for i in got if i['type'] == 'stroke'}) == 1, got
@@ -63,7 +73,7 @@ with sync_playwright() as pw:
     touch('touchStart', (tx, ty)); touch('touchEnd'); page.wait_for_timeout(120); touch('touchStart', (tx, ty)); touch('touchEnd'); mode('type'); page.keyboard.press('End'); page.keyboard.type('2'); blank(); mode('home'); assert find('乙2')
     # 平常速度點兩下（0.42 秒）是選整組再選單一，不是打字
     tx, ty = at('乙2'); [(touch('touchStart', (tx, ty)), touch('touchEnd'), page.wait_for_timeout(400)) for _ in range(2)]; mode('pick'); expect(page.locator('#dock [aria-label="移出"]')).to_be_visible(); page.wait_for_timeout(300); blank(); blank(); mode('home')
-    old = got[0]['group']; page.locator('.dock-more').tap(); menu.locator('button', has_text='便條').tap(); page.keyboard.type('丙'); dock('完成'); blank(); expect(ring).to_be_visible(); assert find('丙')['group'] != old  # 剛按完成緊接著點到空白，不算結束
+    old = got[0]['group']; flick(0, 32, '文字' if main.get_attribute('aria-label') == '新增便條' else '便條'); page.keyboard.type('丙'); dock('完成'); blank(); expect(ring).to_be_visible(); assert find('丙')['group'] != old  # 剛按完成緊接著點到空白，不算結束
     page.wait_for_timeout(650); main.tap(); page.keyboard.type('丁'); dock('完成'); assert find('丁')['group'] == find('丙')['group']
     page.wait_for_timeout(650); blank(); expect(ring).to_be_hidden(); main.tap(); page.keyboard.type('戊'); dock('完成'); assert find('戊')['group'] not in (old, find('丙')['group'])
     print('PASS: double tap types; tapping empty space ends the group')
