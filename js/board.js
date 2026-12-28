@@ -1664,6 +1664,7 @@ export class Board {
     this.rect = this.vp.getBoundingClientRect();
     this.lastPointer = { x: e.clientX, y: e.clientY };
     this.downAt = performance.now();
+    this.downStamp = e.timeStamp;
     this.downType = e.pointerType;
     this.noFocusUntil = 0;
     if (!this.pointers.size) this.downEditing = !!this.editing;
@@ -1951,11 +1952,11 @@ export class Board {
   }
 
   // 手機：快速點兩下文字＝直接打字、圖片＝裁切，不管它在不在一組裡。第一下照常選取。
-  // 不用瀏覽器的 dblclick（見 _dblEdit）：它 0.5 秒內都算，平常速度點兩下想選其中一個，會變成打字
+  // 間隔從第一下放開算到第二下按下，第二下按久一點沒關係。不用瀏覽器的 dblclick（見 _dblEdit）：它 0.5 秒內都算，平常速度點兩下想選其中一個，會變成打字
   _doubleTap(e, w) {
     const last = this.lastTap;
     this.lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-    if (!this.touchEdit || e.pointerType !== 'touch' || !last || this.lastTap.t - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
+    if (!this.touchEdit || e.pointerType !== 'touch' || !last || this.downStamp - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
     const hit = this._hitsAt(w)[0];
     if (!hit || hit.type === 'stroke' || !this.sel.has(hit.id)) return false;
     this.lastTap = null;

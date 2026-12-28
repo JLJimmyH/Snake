@@ -140,6 +140,11 @@ with sync_playwright() as pw:
     page.wait_for_timeout(400); touch('touchStart', (x, y)); page.wait_for_timeout(700); touch('touchEnd'); expect(page.locator('#pick-menu')).to_be_visible(); inside('#pick-menu')
     page.locator('#pick-menu button', has_text='變成便條').tap(); assert find('低處')['card']; mode('pick'); dock('文字'); s, note = inside('#sheet'), page.locator('[data-id=low]').bounding_box(); assert s['y'] + s['height'] <= note['y'] or note['y'] + note['height'] <= s['y'], (s, note)
     page.locator('#sheet-scrim').tap(position={'x': 180, 'y': 5}); page.locator('#pick-bar [aria-label="更多"]').tap(); page.locator('#pick-menu button', has_text='變成文字').tap(); assert not find('低處').get('card') and not find('低處').get('fill'); assert where() == home, (home, where())
+    # 很高的一組：浮動列只能疊在東西上面，快速點兩下不能按到它
+    page.evaluate("""async()=>{const {db}=await import('./js/db.js');const n=await db.get('notebooks',sessionStorage.getItem('notebook'));await db.put('docs',{pageId:n.lastPage,view:{x:20,y:20,s:1},items:[0,1,2,3,4,5].map(k=>({id:'v'+k,type:'text',card:true,group:'v',x:0,y:-40+k*110,w:320,size:16,fill:'#fff3b0',text:'第'+k+'張\\n第二行\\n第三行'}))})}"""); page.reload(); ready()
+    for k in range(1, 5):
+        x, y = mid(f'[data-id=v{k}]')
+        for px in (x - 90, x - 30, x + 30, x + 90): touch('touchStart', (px, y)); touch('touchEnd'); page.wait_for_timeout(130); touch('touchStart', (px, y)); touch('touchEnd'); page.wait_for_timeout(120); mode('type'); page.locator('#dock [aria-label="完成"]').tap(); page.wait_for_timeout(700); assert len(items()) == 6; pass
     context.close(); print('PASS: adding goes to what is selected; the bar, menu and panel keep clear without moving the canvas')
 
     # 6. 電腦版：點一下選整組並可拖動，再點一下只選一個；右鍵可以解散、群組；不會自動成一組

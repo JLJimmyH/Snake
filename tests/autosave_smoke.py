@@ -31,6 +31,11 @@ with sync_playwright() as pw:
     context, page = start(); edit(page); page.keyboard.type('x' * 14, delay=150); assert any(t.count('x') >= 6 for t in page.evaluate(TEXTS)), page.evaluate(TEXTS)
     page.keyboard.type('馬上重新整理'); page.reload(); ready(page); assert has(page, '馬上重新整理'), page.evaluate(TEXTS)
     edit(page); page.keyboard.type('馬上離開'); page.goto(BASE + '/privacy.html'); page.goto(BASE); ready(page); assert has(page, '馬上離開'), page.evaluate(TEXTS)
+    # 正在存檔的途中離開：留在 localStorage 的那一份下次打開會補回去；別的分頁後來存的不會被蓋掉
+    for wait in (0, 60, 440, 480, 500, 520, 900, 990, 1010): edit(page); page.keyboard.type(f'w{wait}'); page.wait_for_timeout(wait); page.keyboard.type('Z'); page.reload(); ready(page); assert has(page, f'w{wait}Z'), (wait, page.evaluate(TEXTS))
+    page.evaluate("""async()=>{const {db}=await import('./js/db.js');const n=await db.get('notebooks',sessionStorage.getItem('notebook'));const d=await db.get('docs',n.lastPage);await db.put('docs',{...d,rev:'other',items:[...d.items,{id:'c',type:'text',x:10,y:400,size:16,text:'別的分頁加的'}]});
+      localStorage.setItem('snake-unsaved:x',JSON.stringify({page:n.lastPage,items:[...d.items,{id:'m',type:'text',x:10,y:460,size:16,text:'沒存到的'}],view:d.view,revs:['old']}))}"""); page.reload(); ready(page)
+    assert has(page, '別的分頁加的') and has(page, '沒存到的') and page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('snake-unsaved:')).length") == 0, page.evaluate(TEXTS)
     print('PASS: typing is saved without pressing anything, even when leaving at once')
 
     # 2. 結束編輯後一直按打勾的位置，不會復原；復原、重做在最上面，打字中不能按

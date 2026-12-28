@@ -1314,6 +1314,7 @@ html:not([data-input="mouse"]) #btn-shortcuts { display: none; }
   #pick-bar:not([hidden]) { display: flex; position: absolute; z-index: 11; left: 0; top: 0; padding: 4px; border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: saturate(190%) blur(22px); backdrop-filter: saturate(190%) blur(22px); box-shadow: var(--glass-edge); animation: pick-in .14s ease-out; }
   #pick-bar .dock-btn { flex: none; width: 54px; height: 48px; align-content: center; gap: 4px; border-radius: 24px; }
   #pick-bar svg.i { width: 21px; height: 21px; }
+  #pick-bar.fresh { pointer-events: none; }
   @keyframes pick-in { from { opacity: 0; } }
   #pick-tag:not([hidden]) { display: grid; place-items: center; position: absolute; z-index: 10; left: 50%; bottom: calc(86px + var(--safe-b)); height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--surface)); transform: translateX(-50%); pointer-events: none; }
   #pick-scrim:not([hidden]) { display: block; position: absolute; z-index: 15; inset: 0; }

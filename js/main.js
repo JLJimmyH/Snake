@@ -83,11 +83,35 @@ function setSaveState(t) { $('#save-state').textContent = t; }
 const SAVE_AFTER = 500, SAVE_EVERY = 1000, RETRY = 3000;
 let dirtySince = 0;       // 最早一個還沒存的變更；一直打字不停也每 SAVE_EVERY 存一次
 let saving = Promise.resolve();
+let unfinished = 0;       // 還在排隊或寫到一半的內容。這時候離開網頁，寫到一半的會被瀏覽器丟掉，要重寫一次
+let lastSave = 0, written = 0;  // 第幾次存檔、已經寫進去的是第幾次：排在後面的舊內容不能蓋掉新的
 let failed = false;
 // 這一頁上次跟資料庫一致時的內容。資料庫裡的 rev 不一樣＝別的分頁存過，要合併，不能直接蓋掉
 let synced = { rev: undefined, items: [] };
 let behind = false;       // 別的分頁存過，畫布還沒換上
 const copyItems = items => items.map(item => ({ ...item }));
+
+// 離開網頁的瞬間，IndexedDB 寫到一半的會被瀏覽器丟掉（iPhone 幾乎都來不及）。localStorage 是同步的，先留一份，
+// 存好了就刪掉；沒存到的話下次打開時補進去。太大放不下就算了，還有原本的寫入
+const STASH = 'snake-unsaved:', stashKey = STASH + uid();
+let ownRevs = [];         // 這個分頁送出去的 rev：下次打開時分得出資料庫裡的是自己存的，還是別的分頁後來存的
+function stash() {
+  if (!current || readOnly || cloud?.active || !(contentChanged || unfinished)) return;
+  try { localStorage.setItem(stashKey, JSON.stringify({ page: current, items: board.items, view: board.view, revs: [synced.rev ?? null, ...ownRevs] })); } catch { /* 放不下 */ }
+}
+async function restoreStash() {
+  for (const key of Object.keys(localStorage).filter(name => name.startsWith(STASH))) {
+    try {
+      const left = JSON.parse(localStorage.getItem(key));
+      if (await db.get('pages', left.page)) await db.update('docs', left.page, doc => {
+        if (doc && JSON.stringify(doc.items) === JSON.stringify(left.items)) return undefined;
+        const own = !doc || left.revs.includes(doc.rev ?? null);
+        return { pageId: left.page, view: left.view, rev: uid(), pending: true, items: own ? left.items : mergeItems([], left.items, doc.items, uid).items };
+      });
+      localStorage.removeItem(key);
+    } catch (error) { console.error(error); }
+  }
+}
 
 function scheduleSave() {
   if (!current) return;
@@ -105,15 +129,19 @@ function saveNow({ leaving = false } = {}) {
   saveTimer = null;
   dirtySince = 0;
   if (!current) return saving;
-  const job = { page: current, items: copyItems(board.items), view: { ...board.view }, changed: contentChanged };
+  const job = { page: current, items: copyItems(board.items), view: { ...board.view }, changed: contentChanged || (leaving && unfinished > 0), order: ++lastSave };
   contentChanged = false;
   const result = leaving && !behind && !cloud?.active ? writePage(job, true) : saving.then(() => writePage(job));
+  if (job.changed) { unfinished++; result.catch(() => {}).then(() => { unfinished--; }); }
   saving = result.catch(() => {});
   return result;
 }
 
-async function writePage({ page, items, view, changed }, leaving = false) {
+async function writePage({ page, items, view, changed, order }, leaving = false) {
   const rev = uid();
+  if (changed) ownRevs = [...ownRevs, rev].slice(-20);
+  if (leaving) written = order;
+  else if (changed && order < written) return;
   try {
     if (cloud?.active) await db.put('docs', { pageId: page, items, view });
     // 只移動畫面：不碰內容，這個分頁的內容可能是舊的
@@ -139,6 +167,7 @@ async function writePage({ page, items, view, changed }, leaving = false) {
     if (page === current) { contentChanged ||= changed; saveFailed(error); }
     throw error;
   }
+  if (changed && order === lastSave && !contentChanged) try { localStorage.removeItem(stashKey); } catch { /* ignore */ }
   if (failed) { failed = false; notebooks?.saveFailed(false); }
   setSaveState('已儲存');
   // 有改內容才標記「尚未存到 Drive」
@@ -186,12 +215,13 @@ async function markChanged() {
 
 async function flush(options) {
   board.commitText();
+  if (options?.leaving || document.hidden) stash();
   await persist(options);
 }
 
 // 存進 IndexedDB 但不結束正在編輯的文字框（背景自動同步用）
 async function persist(options) {
-  await (saveTimer ? saveNow(options) : saving);
+  await (saveTimer || (options?.leaving && unfinished) ? saveNow(options) : saving);
 }
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush().catch(() => {}); });
@@ -1197,6 +1227,7 @@ async function init() {
       document.addEventListener('visibilitychange', again);
     }
   }
+  await restoreStash().catch(console.error);
   await switchNotebook(await initialNotebook());
   if (cloud) await notebooks?.startCloud(seeded);
   if (CLOUD) {

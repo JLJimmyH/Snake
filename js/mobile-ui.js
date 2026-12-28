@@ -400,7 +400,13 @@ export function setupMobile({ board, actions }) {
   bar.hidden = popup.hidden = popupScrim.hidden = tag.hidden = true;
   $('#main').append(tag, bar, popupScrim, popup);
   onLift(bar); onLift(popup);
-  let able = null, barDrawn = '', barSize = [0, 0], popupArmed = false;
+  let able = null, barDrawn = '', barSize = [0, 0], popupArmed = false, freshTimer = 0;
+  // 浮動列剛出現或換掉按鈕時，手指可能正要點第二下：先讓點擊穿過去，不會誤按到複製、刪除
+  function fresh() {
+    bar.classList.add('fresh');
+    clearTimeout(freshTimer);
+    freshTimer = setTimeout(() => bar.classList.remove('fresh'), 350);
+  }
   popupScrim.addEventListener('pointerdown', () => { popupArmed = true; });
   popupScrim.addEventListener('click', () => { if (popupArmed) closePopup(); popupArmed = false; });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !popup.hidden) closePopup(); });
@@ -417,6 +423,7 @@ export function setupMobile({ board, actions }) {
         return button;
       }));
       bar.hidden = false; barSize = [bar.offsetWidth, bar.offsetHeight];
+      fresh();
     }
     place();
   }
@@ -430,6 +437,7 @@ export function setupMobile({ board, actions }) {
     const { x, y, s } = board.view, W = board.vp.clientWidth, H = board.vp.clientHeight;
     const seen = b && b.x1 * s + x > 0 && b.x0 * s + x < W && b.y1 * s + y > 0 && b.y0 * s + y < H;
     if (!able || !seen || busy || !sheet.hidden || !popup.hidden) { bar.hidden = true; return; }
+    if (bar.hidden) fresh();
     bar.hidden = false;
     const [w, h] = barSize, low = H - 104, gap = 10, turn = board.selBox.querySelector('[data-transform=rotate]').hidden ? 0 : 30;
     let top = b.y0 * s + y - h - gap - turn;
