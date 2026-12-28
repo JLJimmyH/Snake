@@ -1893,16 +1893,17 @@ export class Board {
     }
   }
 
-  // 手機：快速點兩下文字＝直接打字，不管它在不在一組裡。第一下照常選取
+  // 手機：快速點兩下文字＝直接打字、圖片＝裁切，不管它在不在一組裡。第一下照常選取。
+  // 不用瀏覽器的 dblclick（見 _dblEdit）：它 0.5 秒內都算，平常速度點兩下想選其中一個，會變成打字
   _doubleTap(e, w) {
     const last = this.lastTap;
     this.lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
     if (!this.touchEdit || e.pointerType !== 'touch' || !last || this.lastTap.t - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
     const hit = this._hitsAt(w)[0];
-    if (hit?.type !== 'text' || !this.sel.has(hit.id)) return false;
+    if (!hit || hit.type === 'stroke' || !this.sel.has(hit.id)) return false;
     this.lastTap = null;
     this.setSelection([hit.id]);
-    this._focusText(hit.id);
+    if (hit.type === 'image') this.startCrop(); else this._focusText(hit.id);
     return true;
   }
 
@@ -2191,6 +2192,7 @@ export class Board {
   // pointerdown 有 setPointerCapture，dblclick 的 target 不可靠，改用座標找文字框。
   _dblEdit(e) {
     if (this.readOnly || this.action || !(this.tool === 'select' || this.tool === 'lasso')) return;
+    if (this.touchEdit && this.downType === 'touch') return; // 手機自己判斷，見 _doubleTap
     if (this.downType === 'pen') return; // 筆尖在選取工具下是寫字，連點兩下不是要編輯文字
     if (document.activeElement?.closest?.('.text-item') || e.target.closest?.('.md-check')) return;
     this.rect = this.vp.getBoundingClientRect();

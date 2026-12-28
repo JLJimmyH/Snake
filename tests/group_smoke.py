@@ -61,6 +61,8 @@ with sync_playwright() as pw:
     # 3. 快速點兩下直接打字；點空白：第一下結束打字，第二下取消選取的外框才結束這一組
     blank(); blank(); expect(ring).to_be_hidden(); mode('home'); tx, ty = at('乙')
     touch('touchStart', (tx, ty)); touch('touchEnd'); page.wait_for_timeout(120); touch('touchStart', (tx, ty)); touch('touchEnd'); mode('type'); page.keyboard.press('End'); page.keyboard.type('2'); blank(); mode('home'); assert find('乙2')
+    # 平常速度點兩下（0.42 秒）是選整組再選單一，不是打字
+    tx, ty = at('乙2'); [(touch('touchStart', (tx, ty)), touch('touchEnd'), page.wait_for_timeout(400)) for _ in range(2)]; mode('pick'); expect(page.locator('#dock [aria-label="移出"]')).to_be_visible(); page.wait_for_timeout(300); blank(); blank(); mode('home')
     old = got[0]['group']; page.locator('.dock-more').tap(); menu.locator('button', has_text='便條').tap(); page.keyboard.type('丙'); dock('完成'); blank(); expect(ring).to_be_visible(); assert find('丙')['group'] != old  # 剛按完成緊接著點到空白，不算結束
     page.wait_for_timeout(650); main.tap(); page.keyboard.type('丁'); dock('完成'); assert find('丁')['group'] == find('丙')['group']
     page.wait_for_timeout(650); blank(); expect(ring).to_be_hidden(); main.tap(); page.keyboard.type('戊'); dock('完成'); assert find('戊')['group'] not in (old, find('丙')['group'])
