@@ -29,6 +29,8 @@
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> | 復原／重做 |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | 存到 Drive |
 | <kbd>M</kbd> | 小地圖 |
+| <kbd>Ctrl</kbd>+點選 | 多選（<kbd>Shift</kbd> 也可以） |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd>／<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | 群組／解散 |
 | <kbd>Alt</kbd>（拖曳時按住） | 暫停吸附 |
 
 ## 開發

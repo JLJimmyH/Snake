@@ -369,6 +369,7 @@ body.sb-collapsed #sidebar { margin-left: calc(-1 * var(--sb-w)); }
   color: var(--icon);
 }
 .tbtn:hover { background: var(--hover); }
+.group-btn { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; font-size: 13px; white-space: nowrap; }
 .tbtn.active { background: var(--accent-soft); color: var(--accent); }
 .tbtn:disabled { opacity: .3; background: none; cursor: default; }
 
@@ -586,6 +587,8 @@ svg.ink path.lasso { fill: color-mix(in srgb, var(--accent) 6%, transparent); st
   pointer-events: none;
 }
 
+.item.picked { outline: calc(2px * var(--inv, 1)) solid var(--accent); outline-offset: calc(2px * var(--inv, 1)); }
+.ink path.picked { filter: drop-shadow(0 0 calc(1.5px * var(--inv, 1)) var(--accent)) drop-shadow(0 0 calc(1.5px * var(--inv, 1)) var(--accent)); }
 .sel-box[data-group] { border-radius: calc(16px * var(--inv, 1)); }
 /* 一組的淡外框 */
 .group-box {

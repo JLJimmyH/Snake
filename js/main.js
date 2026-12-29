@@ -769,6 +769,9 @@ function refreshContext() {
   const strokes = ['pen', 'hl'].filter(t => board.strokeTargets(t).length);
   const align = !board.readOnly && board.sel.size >= 2;
   $('#toolbar').dataset.ctx = [format && 'text', images && 'image', align && 'align', ...strokes].filter(Boolean).join(' ');
+  const { units, whole } = board.groupState();
+  $('#btn-group').hidden = units < 2 || !!whole;
+  $('#btn-ungroup').hidden = !whole;
   if (align) {
     const texts = [...board.sel].filter(id => board._item(id)?.type === 'text').length;
     $('#align-menu [data-align=hdist]').disabled = $('#align-menu [data-align=vdist]').disabled = board.sel.size < 3;
@@ -898,6 +901,8 @@ snapButton.addEventListener('click', () => {
 
 // 對齊選單
 $('.align-toggle').addEventListener('click', e => togglePalette(e.currentTarget));
+$('#btn-group').addEventListener('click', () => board.groupSelected());
+$('#btn-ungroup').addEventListener('click', () => board.ungroup());
 $('#align-menu').addEventListener('click', e => {
   const b = e.target.closest('[data-align]');
   if (!b || b.disabled) return;
@@ -932,6 +937,7 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? board.redo() : board.undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); board.redo(); return; }
   if (mod && (k === 'b' || k === 'i') && board.textFormat()) { e.preventDefault(); board.toggleMark(k === 'b' ? 'bold' : 'italic'); return; }
+  if (mod && k === 'g') { e.preventDefault(); e.shiftKey ? board.ungroup() : board.groupSelected(); return; }
   if (mod && k === 'v') plainPaste = e.shiftKey;  // 接著的 paste 事件看這個：Ctrl+Shift+V＝純文字貼上
   if (mod) return;
   if (e.key === 'Enter' && board.cropping) { e.preventDefault(); board.endCrop(); return; }

@@ -7,14 +7,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Snake Note</title>
 <!-- 版本：scripts/stamp.mjs 產生，不要手改 -->
-<meta name="build" content="67527e741b">
+<meta name="build" content="de00d00163">
 <script type="importmap">
 {
   "imports": {
     "./js/ai-core.js": "./js/ai-core.js?v=a6e4606f5f",
-    "./js/ai-ui.js": "./js/ai-ui.js?v=0cdc4d491b",
+    "./js/ai-ui.js": "./js/ai-ui.js?v=0409fdf376",
     "./js/appearance.js": "./js/appearance.js?v=fb0bd0cac5",
-    "./js/board.js": "./js/board.js?v=429bdec75d",
+    "./js/board.js": "./js/board.js?v=cea3ce5c68",
     "./js/cloud-api.js": "./js/cloud-api.js?v=08c335940b",
     "./js/cloud-model.js": "./js/cloud-model.js?v=119f82e5d6",
     "./js/cloud.js": "./js/cloud.js?v=a255f0fb5b",
@@ -25,10 +25,10 @@
     "./js/drive.js": "./js/drive.js?v=2c3ad95470",
     "./js/export.js": "./js/export.js?v=9f8170afb2",
     "./js/highlight.js": "./js/highlight.js?v=1c4fb22def",
-    "./js/input-mode.js": "./js/input-mode.js?v=35acee13a1",
+    "./js/input-mode.js": "./js/input-mode.js?v=8263d873d4",
     "./js/library.js": "./js/library.js?v=c158dd8755",
     "./js/local-file.js": "./js/local-file.js?v=f1066bec4e",
-    "./js/main.js": "./js/main.js?v=1ce838b7d7",
+    "./js/main.js": "./js/main.js?v=1a06bcffb6",
     "./js/markdown.js": "./js/markdown.js?v=48793a922b",
     "./js/minimap.js": "./js/minimap.js?v=906cff3b48",
     "./js/mobile-ui.js": "./js/mobile-ui.js?v=27ac5db639",
@@ -39,12 +39,12 @@
     "./js/shortcuts.js": "./js/shortcuts.js?v=8f44b92950",
     "./js/tabs.js": "./js/tabs.js?v=6f8711a231",
     "./js/vendor/fflate.js": "./js/vendor/fflate.js?v=89c01a7364",
-    "./js/build.js": "./js/build.js?v=1351e15a9d"
+    "./js/build.js": "./js/build.js?v=d054afb32f"
   }
 }
 </script>
 <!-- /版本 -->
-<link rel="stylesheet" href="css/style.css?v=51c5d03c99">
+<link rel="stylesheet" href="css/style.css?v=e448b718de">
 <script>
   // 在畫面出來前套用主題，避免先閃一下別的顏色；之後由 js/appearance.js 接手
   // theme 存 'system' 或主題名稱；舊版存 light／dark，主題另外存在 lightPalette／darkPalette
@@ -216,6 +216,8 @@
           <button class="align-opt" data-align="vdist">垂直等距</button>
           <button class="align-opt wide" data-align="samew">文字框同寬</button>
         </div>
+        <button class="tbtn group-btn" id="btn-group" title="群組 (Ctrl+G)" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/></svg><span>群組</span></button>
+        <button class="tbtn group-btn" id="btn-ungroup" title="解散這一組 (Ctrl+Shift+G)" hidden><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="8.5" height="8.5" rx="1.5"/><rect x="12" y="12" width="8.5" height="8.5" rx="1.5" stroke-dasharray="2.6 2.4"/></svg><span>解散</span></button>
       </div>
 
       <!-- 選取或編輯文字框時：格式；文字工具下沒在編輯時是新文字框的格式 -->
@@ -442,7 +444,10 @@
     <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>斜體</dd>
     <dt>雙擊圖片</dt><dd>裁切（<kbd>Enter</kbd> 完成）</dd>
     <dt>拖曳空白處</dt><dd>框選</dd>
-    <dt><kbd>Shift</kbd>+點選</dt><dd>加選／取消</dd>
+    <dt><kbd>Ctrl</kbd>+點選</dt><dd>加選／取消（<kbd>Shift</kbd> 也可以）</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>G</kbd></dt><dd>群組</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd></dt><dd>解散這一組</dd>
+    <dt>點一下／再點一下</dt><dd>選整組／只選一個</dd>
   </dl>
   <span class="palette-heading">搜尋</span>
   <dl class="keys">
@@ -498,6 +503,6 @@
   <textarea id="ai-request" rows="2" aria-label="想要 AI 做什麼" placeholder="想要 AI 做什麼（交給 AI 用，可以不填）"></textarea>
   <p class="export-actions"><button id="ai-copy" class="collab-primary">✨ 複製給 AI</button><button id="export-image" class="chip">🖼 複製圖片</button><button id="export-pdf" class="chip">📄 匯出 PDF</button></p>
 </dialog>
-<script type="module" src="js/main.js?v=1ce838b7d7"></script>
+<script type="module" src="js/main.js?v=1a06bcffb6"></script>
 </body>
 </html>

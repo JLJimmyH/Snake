@@ -16,6 +16,7 @@ const WHEEL_ZOOM_MAX = 10;
 const WHEEL_NOTCH = 50, WHEEL_GLIDE = 40, WHEEL_GLIDE_BOTH = 100, WHEEL_BOTH = 200;
 // Chrome 改判的那一格，會在拇指滾輪事件之後 WHEEL_SWAPPED 毫秒內出現。這個改判只有 Windows 版 Chromium 有
 const WHEEL_SWAPPED = 32;
+const MAC = /Mac/.test(navigator.platform ?? '');
 const WIN_CHROMIUM = /Windows/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 const DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -535,9 +536,12 @@ export class Board {
   setSelection(ids) {
     this._flushLive();
     if (this.cropping && !(ids.length === 1 && ids[0] === this.cropping.id)) this.endCrop();
-    for (const id of this.sel) this.els.get(id)?.classList.remove('selected');
+    for (const id of this.sel) this.els.get(id)?.classList.remove('selected', 'picked');
     this.sel = new Set(ids);
     if (this.sel.size === 1) this.els.get(ids[0])?.classList.add('selected');
+    // 選了好幾個、又不是整組：各自加框，不然大框裡沒選到的東西看起來也像選到了
+    const { units, whole } = this.groupState();
+    if (units > 1 && !whole) for (const id of this.sel) this.els.get(id)?.classList.add('picked');
     this._updateSelBox();
     this.cb.onSelect?.(this.sel.size);
     this.cb.onContext?.();
@@ -1534,7 +1538,7 @@ export class Board {
       const it = byId.get(el.dataset.id);
       if (!it || this.els.get(it.id) !== el || (ids && !ids.has(it.id))) continue;
       const copy = el.cloneNode(true);
-      copy.classList.remove('selected', 'cropping');
+      copy.classList.remove('selected', 'picked', 'cropping');
       if (it.type === 'stroke') copy.setAttribute('stroke', it.tool === 'hl' ? it.color : readableInk(it.color, PAPER));
       if (it.type === 'text') {
         copy.querySelector('.text-body').removeAttribute('contenteditable');
@@ -1654,6 +1658,9 @@ export class Board {
     this.penLeftAt = performance.now();
     if (!this.action) this.cursor.hidden = true;
   }
+
+  // 手機版面：手指，或電腦瀏覽器縮窄後的滑鼠。觸控筆另外處理
+  _finger(type) { return this.touchEdit && type !== 'pen'; }
 
   _touches() {
     return [...this.pointers.values()].filter(p => p.type === 'touch');
@@ -1786,6 +1793,7 @@ export class Board {
     }
 
     if (t === 'select' || t === 'lasso') {
+      if (this._extend(e)) { const hit = this._hitsAt(w)[0]; if (hit) return this._toggleSel(hit); }
       if (this.mouseMode) return this._mouseDown(e, base, w);
       // 拖曳已選取的物件（選取框內）＝移動物件；未選取的物件或空白處＝移動畫布。
       // 選取只在放開時（點一下）發生，不在按下時。
@@ -1800,7 +1808,7 @@ export class Board {
 
     this._startPan(e, w);
     if (keepEdit) this.action.defer = true;
-    else if (this.touchEdit && isTouch && t === 'select') this._hold(this.action, base, w);
+    else if (this._finger(e.pointerType) && t === 'select') this._hold(this.action, base, w);
   }
 
   // 按住物件不放：選取它並直接拖著走，不用先點一下
@@ -1927,7 +1935,7 @@ export class Board {
         else if (!a.picked) {
           const only = this.sel.size === 1 && this._item([...this.sel][0]);
           if (this._doubleTap(e, a.start)) break;
-          if (this.touchEdit && a.ptype === 'touch' && only?.type === 'text') this._focusText(only.id);
+          if (this._finger(a.ptype) && only?.type === 'text') this._focusText(only.id);
           else this._tapSelect(a.start);
         }
         break;
@@ -1956,7 +1964,7 @@ export class Board {
   _doubleTap(e, w) {
     const last = this.lastTap;
     this.lastTap = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-    if (!this.touchEdit || e.pointerType !== 'touch' || !last || this.downStamp - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
+    if (!this._finger(e.pointerType) || !last || this.downStamp - last.t > 320 || Math.hypot(last.x - e.clientX, last.y - e.clientY) > 24) return false;
     const hit = this._hitsAt(w)[0];
     if (!hit || hit.type === 'stroke' || !this.sel.has(hit.id)) return false;
     this.lastTap = null;
@@ -2169,7 +2177,7 @@ export class Board {
     // 文字框不能旋轉，選取裡有文字就不給旋轉把手
     const types = this.selectedTypes(), text = types.has('text'), onlyText = text && types.size === 1;
     // 編輯文字時只留左右兩個寬度把手，免得打字時誤拉到縮放
-    const typing = !!this.editing, cards = this._onlyCards(), { whole } = this.groupState();
+    const typing = !!this.editing, cards = this._onlyCards(), { units, whole } = this.groupState();
     for (const handle of this.selBox.children) {
       const d = handle.dataset.transform;
       handle.hidden = this.readOnly || !!whole || (text && d === 'rotate') || ((typing || cards) && d !== 'e' && d !== 'w')
@@ -2197,7 +2205,7 @@ export class Board {
     // 框在螢幕上太窄／太矮時，那個方向的邊中把手會跟角落擠在一起，CSS 把它藏掉
     this.selBox.toggleAttribute('data-narrow', (x1 - x0 + 2 * px) * this.view.s < 100);
     this.selBox.toggleAttribute('data-short', (y1 - y0 + 2 * py) * this.view.s < 100);
-    this.selBox.toggleAttribute('data-cards', cards && !whole);
+    this.selBox.toggleAttribute('data-cards', cards && units < 2);
     this.selBox.toggleAttribute('data-group', !!whole);
     this._placeSelBox(0, 0);
     this.selBox.hidden = !!this.cropping;
@@ -2252,7 +2260,7 @@ export class Board {
   // pointerdown 有 setPointerCapture，dblclick 的 target 不可靠，改用座標找文字框。
   _dblEdit(e) {
     if (this.readOnly || this.action || !(this.tool === 'select' || this.tool === 'lasso')) return;
-    if (this.touchEdit && this.downType === 'touch') return; // 手機自己判斷，見 _doubleTap
+    if (this._finger(this.downType)) return; // 手機自己判斷，見 _doubleTap
     if (this.downType === 'pen') return; // 筆尖在選取工具下是寫字，連點兩下不是要編輯文字
     if (document.activeElement?.closest?.('.text-item') || e.target.closest?.('.md-check')) return;
     this.rect = this.vp.getBoundingClientRect();
@@ -2286,11 +2294,6 @@ export class Board {
   _mouseDown(e, base, w) {
     const hits = this._hitsAt(w);
     const hit = hits[0];
-    if (e.shiftKey && hit) {
-      const ids = new Set(this.sel), add = !ids.has(hit.id);
-      for (const id of add ? this.pick(hit) : hit.group ? this._groupItems(hit.group).map(it => it.id) : this._unitIds(hit)) add ? ids.add(id) : ids.delete(id);
-      return this.setSelection([...ids]);
-    }
     const onSel = hits.some(it => this.sel.has(it.id));
     if (hit && !onSel) {
       this.setSelection(this.pick(hit));
@@ -2303,7 +2306,17 @@ export class Board {
       this.action.link = e.target.closest('a.md-link')?.href;
       return;
     }
-    this.action = { ...base, kind: 'marquee', path: this._selPath(), at: w, end: w, add: e.shiftKey };
+    this.action = { ...base, kind: 'marquee', path: this._selPath(), at: w, end: w, add: this._extend(e) };
+  }
+
+  // 滑鼠按著 Ctrl（Mac 是 ⌘，Ctrl＋點是右鍵）或 Shift：加選
+  _extend(e) { return e.pointerType === 'mouse' && (e.shiftKey || e.metaKey || (e.ctrlKey && !MAC)); }
+
+  // 加選或取消；同一組的一起
+  _toggleSel(hit) {
+    const ids = new Set(this.sel), add = !ids.has(hit.id);
+    for (const id of hit.group ? this._groupItems(hit.group).map(it => it.id) : this._unitIds(hit)) add ? ids.add(id) : ids.delete(id);
+    this.setSelection([...ids]);
   }
 
   _endMarquee(a) {
@@ -2343,7 +2356,7 @@ export class Board {
 
   _startMove(base, w) {
     const a = this.action = { ...base, kind: 'move', before: this._snap(), start: w, moved: false, dx: 0, dy: 0 };
-    if (!this.touchEdit || base.ptype !== 'touch') return;
+    if (!this._finger(base.ptype)) return;
     clearTimeout(this.menuTimer);
     this.menuTimer = setTimeout(() => this._holdMenu(a), MENU_HOLD - (performance.now() - this.downAt));
   }
